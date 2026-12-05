@@ -78,7 +78,7 @@ export async function renderSettings(main, ctx, { signOut }) {
   const info = h('div', { class: 'stack' }, skeleton('lines', 6), skeleton('lines', 4));
   const banner = h('div');
   clear(main,
-    h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Settings'), h('p', { class: 'page-sub' }, 'System status, listeners, certificates, the block page and your account.'))),
+    h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Settings'), h('p', { class: 'page-sub' }, 'System status, listeners, certificates, the visitor check, the block page and your account.'))),
     banner,
     h('div', { class: 'settings-grid' },
       info,
@@ -92,6 +92,7 @@ export async function renderSettings(main, ctx, { signOut }) {
               h('div', { class: 'muted small' }, 'Administrator'))),
           h('button', { class: 'btn btn-block', type: 'button', onClick: signOut }, icon('logout', { size: 14 }), 'Sign out')),
         requestLogCard(ctx),
+        challengeCard(ctx),
         securityCard(ctx),
         passwordCard())),
     blockPageCard(ctx));
@@ -217,6 +218,88 @@ function requestLogCard(ctx) {
       if (ctx.alive) render(st);
     } catch (err) {
       if (ctx.alive) card.replaceChildren(h('h2', { class: 'h-sm' }, 'Request log'), errorBox(err, load));
+    }
+  }
+  load();
+  return card;
+}
+
+const PROVIDERS = [['pow', 'Built in (no account needed)'], ['turnstile', 'Cloudflare Turnstile'], ['hcaptcha', 'hCaptcha']];
+const PROVIDER_NAME = { pow: 'Built in', turnstile: 'Turnstile', hcaptcha: 'hCaptcha' };
+const DIFFICULTY = [[14, 'Light (a blink)'], [16, 'Quick (under a second)'], [18, 'Normal (about a second on a phone)'], [20, 'Strong (a few seconds)'], [22, 'Very strong (slow on phones)']];
+const VALID_FOR = [['30m', '30 minutes'], ['1h', '1 hour'], ['6h', '6 hours'], ['24h', '1 day'], ['168h', '7 days']];
+
+/**
+ * challengeCard sets how visitors are checked when a site checks every
+ * visitor or an access rule asks for a check.
+ */
+function challengeCard(ctx) {
+  const title = 'Visitor check';
+  const card = h('section', { class: 'card card-pad form', id: 'challenge' }, h('h2', { class: 'h-sm' }, title), skeleton('lines', 4));
+  const opts = (list, value) => (list.some(([v]) => String(v) === String(value)) ? list : [...list, [value, String(value)]])
+    .map(([v, label]) => h('option', { value: String(v), selected: String(v) === String(value) }, label));
+  const render = (st) => {
+    const err = formError();
+    const provider = h('select', { class: 'select' }, opts(PROVIDERS, st.provider));
+    const difficulty = h('select', { class: 'select' }, opts(DIFFICULTY, st.difficulty));
+    const validFor = h('select', { class: 'select' }, opts(VALID_FOR, st.valid_for));
+    const siteKey = h('input', { type: 'text', value: st.site_key || '', spellcheck: 'false', autocomplete: 'off', class: 'mono' });
+    const secret = h('input', { type: 'password', value: '', autocomplete: 'new-password', class: 'mono' });
+    const diffField = field('Difficulty', difficulty, 'How much work the browser does. Harder checks cost bots more but take longer on old phones.');
+    const keyFields = h('div', { class: 'form' },
+      field('Site key', siteKey),
+      field('Secret key', secret, 'Leave empty to keep the saved key.'));
+    const providerHint = h('div', { class: 'hint' });
+    const sync = () => {
+      const pow = provider.value === 'pow';
+      diffField.hidden = !pow;
+      keyFields.hidden = pow;
+      secret.placeholder = st.secret_set && provider.value === st.provider ? 'Saved' : 'Paste the secret key';
+      providerHint.textContent = pow
+        ? 'The browser solves a small puzzle by itself. Visitors don’t click anything, and nothing is sent to another company.'
+        : provider.value === 'turnstile'
+          ? 'Create a widget in the Cloudflare dashboard (Turnstile) for your domains and paste its keys.'
+          : 'Add your sites in the hCaptcha dashboard and paste the site key and your account secret.';
+    };
+    provider.addEventListener('change', sync);
+    sync();
+    const save = h('button', { class: 'btn btn-primary', type: 'button' }, 'Save');
+    const reset = st.source === 'dashboard' ? h('button', { class: 'btn btn-ghost', type: 'button' }, 'Use config file') : null;
+    save.addEventListener('click', () => busy(save, async () => {
+      showFormError(err, null);
+      try {
+        await api('/api/settings/challenge', { method: 'PUT', body: {
+          provider: provider.value, difficulty: Number(difficulty.value), valid_for: validFor.value,
+          site_key: siteKey.value.trim(), secret_key: secret.value.trim(),
+        } });
+        toast('Visitor check saved', 'success');
+        load();
+      } catch (ex) { showFormError(err, ex); }
+    }));
+    reset?.addEventListener('click', () => busy(reset, async () => {
+      try {
+        await api('/api/settings/challenge', { method: 'DELETE' });
+        toast('Visitor check now follows the config file', 'success');
+        load();
+      } catch (ex) { showFormError(err, ex); }
+    }));
+    card.replaceChildren(
+      h('div', { class: 'card-title-row' }, h('h2', { class: 'h-sm' }, title), h('span', { class: 'badge badge-check' }, PROVIDER_NAME[st.provider] || st.provider)),
+      h('p', { class: 'muted small' }, 'Used by sites that check every visitor and by ', h('a', { class: 'link', href: '#/access' }, 'access rules'),
+        ' that check visitors. Visitors who pass aren’t asked again for a while.'),
+      err,
+      field('Kind of check', provider), providerHint,
+      diffField, keyFields,
+      field('Visitors who pass are trusted for', validFor),
+      h('p', { class: 'muted small' }, st.source === 'dashboard' ? 'Set here; this overrides the config file.' : 'From the config file (challenge).'),
+      h('div', { class: 'form-actions' }, reset, save));
+  };
+  async function load() {
+    try {
+      const st = await api('/api/settings/challenge');
+      if (ctx.alive) render(st);
+    } catch (err) {
+      if (ctx.alive) card.replaceChildren(h('h2', { class: 'h-sm' }, title), errorBox(err, load));
     }
   }
   load();

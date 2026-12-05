@@ -11,7 +11,7 @@ const EXPIRY = [
   [0, 'Never'], [3600, '1 hour'], [86400, '24 hours'], [7 * 86400, '7 days'], [30 * 86400, '30 days'], [90 * 86400, '90 days'],
 ];
 
-const FILTERS = [['', 'All'], ['block', 'Blocked'], ['allow', 'Always allowed'], ['country', 'Countries']];
+const FILTERS = [['', 'All'], ['block', 'Blocked'], ['challenge', 'Checked'], ['allow', 'Always allowed'], ['country', 'Countries']];
 
 /** ruleLabel names what a rule covers: an address, a range or a country. */
 export const ruleLabel = (r) => (r.country ? countryName(r.country) : shortCIDR(r.cidr));
@@ -25,7 +25,7 @@ export async function renderAccess(main, ctx, params) {
   clear(main,
     h('div', { class: 'page-head' },
       h('div', null, h('h1', null, 'Access rules'),
-        h('p', { class: 'page-sub' }, 'Block IP addresses and ranges, or always let trusted ones through.')),
+        h('p', { class: 'page-sub' }, 'Block or check IP addresses, ranges and countries, or always let trusted addresses through.')),
       addBtn),
     tabs,
     body);
@@ -33,7 +33,7 @@ export async function renderAccess(main, ctx, params) {
   let rules = [];
   let yourIP = '';
   function draw() {
-    const counts = { block: rules.filter((r) => r.action === 'block').length, allow: rules.filter((r) => r.action === 'allow').length, country: rules.filter((r) => r.country).length };
+    const counts = { block: rules.filter((r) => r.action === 'block').length, challenge: rules.filter((r) => r.action === 'challenge').length, allow: rules.filter((r) => r.action === 'allow').length, country: rules.filter((r) => r.country).length };
     tabs.replaceChildren(rules.length ? h('div', { class: 'filterbar' },
       segmented(FILTERS.map(([v, label]) => [v, v ? `${label} (${counts[v]})` : `${label} (${rules.length})`]), filter, (v) => {
         filter = v;
@@ -57,7 +57,7 @@ export async function renderAccess(main, ctx, params) {
             h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, 'Actions')))),
           h('tbody', null, shown.length ? shown.map(row) : h('tr', null, h('td', { colspan: '7', class: 'muted center' }, 'No rules of this kind.')))))),
       h('p', { class: 'muted small note-line' }, icon('info', { size: 14 }), h('span', null,
-        'Address rules come before country rules, and "always allow" wins over "block", so an allowed address gets in even from a blocked country. Allowed addresses skip attack inspection. Sites in monitor mode only record blocked addresses; sites that are off ignore these rules.',
+        'Address rules come before country rules, and "always allow" wins over "block", which wins over "check", so an allowed address gets in even from a blocked country. Checked visitors get a short browser check once, then reach the site as usual. Allowed addresses skip attack inspection. Sites in monitor mode only record blocked addresses; sites that are off ignore these rules.',
         yourIP ? [' Your address: ', h('span', { class: 'mono' }, yourIP), '.'] : null)));
   }
 
@@ -70,7 +70,7 @@ export async function renderAccess(main, ctx, params) {
           copyButton(shortCIDR(r.cidr), 'Copy address', { cls: 'icon-btn icon-btn-sm' }))),
       h('td', { 'data-label': 'Rule' }, r.action === 'allow'
         ? badge('ok', 'Always allow', true)
-        : badge('block', 'Block', true)),
+        : r.action === 'challenge' ? badge('check', 'Check visitors', true) : badge('block', 'Block', true)),
       h('td', { 'data-label': 'Site' }, r.site ? r.site : h('span', { class: 'scope-all' }, 'all sites')),
       h('td', { 'data-label': 'Expires', class: 'small' }, expires
         ? (r.expired ? h('span', { class: 'muted' }, 'expired') : h('time', { datetime: r.expires_at, title: fullDate(expires) }, untilText(expires)))
@@ -89,7 +89,9 @@ export async function renderAccess(main, ctx, params) {
       title: 'Delete this rule?',
       text: r.action === 'allow'
         ? `${ruleLabel(r)} will be inspected for attacks again${r.site ? ` on ${r.site}` : ''}.`
-        : `Visitors from ${ruleLabel(r)} will be able to reach ${r.site || 'your sites'} again.`,
+        : r.action === 'challenge'
+          ? `Visitors from ${ruleLabel(r)} won't be checked any more${r.site ? ` on ${r.site}` : ''}.`
+          : `Visitors from ${ruleLabel(r)} will be able to reach ${r.site || 'your sites'} again.`,
       confirm: 'Delete rule',
     });
     if (!ok) return;
@@ -143,7 +145,8 @@ export async function ruleDialog({ ip = '', country = '', site = '', action = 'b
   const fixed = ip || country;
   openDialog(ip ? `Block ${ip}?` : country ? `Block ${countryName(country)}?` : 'Add access rule', (close) => {
     const err = formError();
-    let act = country ? 'country' : action;
+    let act = country ? 'country' : action === 'challenge' ? 'block' : action;
+    let verb = action === 'challenge' ? 'challenge' : 'block';
     const geoOff = geoState()?.mode === 'off';
     const ctry = h('select', { class: 'select' }, h('option', { value: '' }, 'Choose a country'),
       countryCodes().map((c) => h('option', { value: c, selected: c === country }, `${countryName(c)} (${c})`)));
@@ -157,10 +160,17 @@ export async function ruleDialog({ ip = '', country = '', site = '', action = 'b
     const note = h('input', { type: 'text', maxlength: '200', placeholder: ip ? 'e.g. Scanning for .env files' : 'e.g. Office network' });
     const btn = h('button', { class: 'btn btn-danger', type: 'submit' }, icon('ban', { size: 16 }), 'Block');
     const sync = () => {
-      btn.className = act === 'allow' ? 'btn btn-primary' : 'btn btn-danger';
-      btn.replaceChildren(icon(act === 'allow' ? 'check' : 'ban', { size: 16 }), act === 'allow' ? 'Always allow' : act === 'country' ? 'Block country' : 'Block');
+      const check = act !== 'allow' && verb === 'challenge';
+      btn.className = act === 'allow' || check ? 'btn btn-primary' : 'btn btn-danger';
+      btn.replaceChildren(icon(act === 'allow' ? 'check' : check ? 'shield' : 'ban', { size: 16 }),
+        act === 'allow' ? 'Always allow' : check ? 'Check visitors' : act === 'country' ? 'Block country' : 'Block');
+      verbField.hidden = act === 'allow';
+      const ch = ctryField.querySelector('.hint');
+      if (ch && !geoOff) ch.textContent = check ? 'Every visitor whose address is in this country gets a browser check first. Allowed addresses still get in.' : 'Every visitor whose address is in this country gets the block page. Allowed addresses still get in.';
       hint.textContent = act === 'allow'
         ? 'Requests from this address skip attack inspection. Only use it for addresses you trust.'
+        : check
+          ? "Visitors get a short browser check before they reach the site, once an hour by default. People pass without doing anything; most bots and scripts don't. Choose the kind of check in Settings."
         : act === 'country'
           ? 'Use this for countries you don\'t serve. Search engines crawling from there are blocked too.'
           : 'Requests from this address get the block page. Your dashboard is not affected.';
@@ -171,7 +181,9 @@ export async function ruleDialog({ ip = '', country = '', site = '', action = 'b
       }
     };
     const hint = h('p', { class: 'muted small' });
-    const seg = segmented([['block', 'Block IP', 'ban'], ['allow', 'Always allow', 'check'], ['country', 'Block country', 'globe']], act, (v) => { act = v; sync(); }, 'Rule');
+    const seg = segmented([['block', 'IP address', 'network'], ['country', 'Country', 'globe'], ['allow', 'Always allow', 'check']], act, (v) => { act = v; sync(); }, 'Rule');
+    const verbField = h('div', { class: 'field' }, h('div', { class: 'label' }, 'What happens'),
+      segmented([['block', 'Block', 'ban'], ['challenge', 'Check visitors', 'shield']], verb, (v) => { verb = v; sync(); }, 'What happens'));
     addrField.append(field('IP address or range', addr, 'A single address, or a range in CIDR form such as 203.0.113.0/24.'));
     if (country) ctryField.hidden = true;
     sync();
@@ -183,20 +195,21 @@ export async function ruleDialog({ ip = '', country = '', site = '', action = 'b
         busy(btn, async () => {
           try {
             const body = act === 'country'
-              ? { country: ctry.value, site: siteSel.value, action: 'block', note: note.value.trim(), expires_in: Number(exp.value) }
-              : { ip: addr.value.trim(), site: siteSel.value, action: act, note: note.value.trim(), expires_in: Number(exp.value) };
+              ? { country: ctry.value, site: siteSel.value, action: verb, note: note.value.trim(), expires_in: Number(exp.value) }
+              : { ip: addr.value.trim(), site: siteSel.value, action: act === 'allow' ? 'allow' : verb, note: note.value.trim(), expires_in: Number(exp.value) };
             if (act === 'country' && !body.country) throw new Error('Choose a country.');
             const r = await api('/api/access', { method: 'POST', body });
             const what = r.rule ? ruleLabel(r.rule) : body.ip;
-            toast(act === 'allow' ? `${what} is always allowed` : `${what} is blocked`, 'success');
-            if (r.includes_you && act !== 'allow') toast(act === 'country' ? 'You are in this country. Your dashboard still works, but you may be blocked from your sites.' : 'This range includes your own address. Your dashboard still works, but you may be blocked from your sites.', 'info');
+            toast(act === 'allow' ? `${what} is always allowed` : body.action === 'challenge' ? `Visitors from ${what} will be checked` : `${what} is blocked`, 'success');
+            if (r.includes_you && act !== 'allow' && body.action !== 'challenge') toast(act === 'country' ? 'You are in this country. Your dashboard still works, but you may be blocked from your sites.' : 'This range includes your own address. Your dashboard still works, but you may be blocked from your sites.', 'info');
             close();
             onDone?.(r.rule);
           } catch (ex) { showFormError(err, ex); }
         });
       },
     },
-    fixed ? null : h('div', { class: 'field' }, h('div', { class: 'label' }, 'Rule'), seg),
+    fixed ? null : h('div', { class: 'field' }, h('div', { class: 'label' }, 'Rule for'), seg),
+    verbField,
     ip ? null : addrField,
     ip ? null : ctryField,
     h('div', { class: 'form-row' }, field('Applies to', siteSel), field('Expires', exp)),
@@ -210,7 +223,7 @@ export async function ruleDialog({ ip = '', country = '', site = '', action = 'b
     return form;
   }, {
     iconName: 'ban',
-    description: ip ? 'Requests from this address will get the block page.' : country ? 'Visitors from this country will get the block page.' : 'Block an address, a range or a country, or always let an address through.',
+    description: ip ? 'Block requests from this address, or check that its visitors are people.' : country ? 'Block visitors from this country, or check that they are people.' : 'Block or check an address, a range or a country, or always let an address through.',
   });
 }
 

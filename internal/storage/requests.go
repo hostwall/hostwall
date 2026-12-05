@@ -41,6 +41,8 @@ const (
 	RequestBlocked   = "blocked"
 	RequestMonitored = "monitored"
 	RequestError     = "error"
+	// RequestChallenged got the visitor check page instead of the site.
+	RequestChallenged = "challenged"
 )
 
 // InsertRequests writes a batch of request log entries in one transaction.

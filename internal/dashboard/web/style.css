@@ -1313,3 +1313,4 @@ mark.hit { background: var(--mark-bg); color: var(--mark-text); border-radius: 3
   .rl-row:last-child { border-bottom: 0; padding-bottom: 0; }
   .rl-row .select { padding-right: 24px; }
 }
+.badge-check { background: var(--accent-soft); color: var(--accent-text); border-color: color-mix(in srgb, var(--accent-text) 25%, transparent); }

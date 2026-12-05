@@ -112,3 +112,30 @@ func TestRateLimitRules(t *testing.T) {
 		}
 	}
 }
+
+func TestChallengeSettings(t *testing.T) {
+	var c Challenge
+	c.Normalize()
+	if c.Provider != ChallengePoW || c.Difficulty != 18 || c.Duration().Hours() != 1 || c.Validate() != nil {
+		t.Fatalf("defaults %+v", c)
+	}
+	for want, ch := range map[string]Challenge{
+		"site_key":   {Provider: "turnstile", Difficulty: 18, ValidFor: "1h"},
+		"provider":   {Provider: "recaptcha", Difficulty: 18, ValidFor: "1h"},
+		"difficulty": {Provider: "pow", Difficulty: 40, ValidFor: "1h"},
+		"valid_for":  {Provider: "pow", Difficulty: 18, ValidFor: "200h"},
+	} {
+		if err := ch.Validate(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	s := Site{Domain: "shop.example.com", Upstream: StringList{"localhost:3000"}, Challenge: "ALL"}
+	Default().Normalize(&s)
+	if s.Challenge != ChallengeAll || ValidateSite(&s) != nil {
+		t.Errorf("site challenge %q", s.Challenge)
+	}
+	s.Challenge = "sometimes"
+	if err := ValidateSite(&s); err == nil {
+		t.Error("bad site challenge accepted")
+	}
+}

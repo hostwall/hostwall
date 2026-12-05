@@ -22,9 +22,11 @@ type Outcome struct {
 	Site      string
 	Blocked   bool
 	Monitored bool
-	Error     bool // upstream error or inspection failure
-	Inspected bool
-	WAF       time.Duration
+	// Challenged got the visitor check page (or answered one).
+	Challenged bool
+	Error      bool // upstream error or inspection failure
+	Inspected  bool
+	WAF        time.Duration
 }
 
 // Recorder buffers events and counters. All methods are safe for

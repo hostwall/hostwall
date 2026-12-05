@@ -42,6 +42,7 @@ type Site struct {
 // Table is an immutable routing table. Reloads build a new Table and swap
 // it in atomically, so in-flight requests finish on the old one.
 type Table struct {
+	challenge *Challenger
 	hosts     map[string]*Site
 	sites     []*Site
 	engine    *waf.Engine
@@ -67,12 +68,14 @@ type TableOptions struct {
 	// Country returns the country of an address, for country rules. Nil
 	// when geolocation is off.
 	Country func(netip.Addr) string
+	// Challenger runs visitor checks; nil turns them off.
+	Challenger *Challenger
 }
 
 // NewTable builds a routing table from validated sites.
 func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 	t := &Table{hosts: map[string]*Site{}, engine: o.Engine, trusted: o.TrustedProxies,
-		access: compileAccess(o.AccessRules, time.Now(), o.Country), pages: o.BlockPages}
+		access: compileAccess(o.AccessRules, time.Now(), o.Country), pages: o.BlockPages, challenge: o.Challenger}
 	if o.HTTPSAddr != "off" {
 		if _, port, err := net.SplitHostPort(o.HTTPSAddr); err == nil {
 			t.httpsPort = port
@@ -259,7 +262,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				writePage(sw, r, rateLimitedPage(st.id, t.blockPage(site.Config.Domain)))
 				return
 			}
-			if first && rule == nil {
+			if first && (rule == nil || rule.challenge) {
 				st.outcome.Monitored = true
 				ev := rateEvent(r, site, st, hit)
 				ev.Action = storage.ActionMonitored
@@ -267,7 +270,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if rule != nil {
+	if rule != nil && !rule.challenge {
 		inspect = false
 		if !rule.allow {
 			ev := accessEvent(r, site, st, rule)
@@ -285,6 +288,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Visitor checks: the answer to a check, then the check page for
+	// visitors without a pass.
+	if t.challenge != nil && r.URL.Path == ChallengePath && r.Method == http.MethodPost && site.Config.Mode != config.ModeOff {
+		st.outcome.Challenged = true
+		t.challenge.Answer(sw, r, site.Config.Domain, st.clientIP, st.id)
+		return
+	}
+	if t.challenge != nil && site.Config.Mode != config.ModeOff && (rule == nil || !rule.allow) &&
+		(site.Config.Challenge == config.ChallengeAll || rule != nil && rule.challenge) && !skipped(site.Config, r) {
+		if !t.challenge.Cleared(r, site.Config.Domain, st.clientIP, time.Now()) {
+			st.outcome.Challenged = true
+			t.challenge.Serve(sw, r, site.Config.Domain, st.clientIP, returnPath(r), "", st.id)
+			if st.event != nil { // recorded in monitor mode before the check
+				st.event.Status = http.StatusForbidden
+				h.rec.Event(*st.event)
+			}
+			return
+		}
+		stripClearCookie(r)
+	}
 	if inspect {
 		v, done, err := t.engine.Inspect(r, site.Config.Domain, st.clientIP)
 		defer done()
@@ -322,6 +345,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// skipped reports whether the request is under one of the site's skip
+// paths, which also skip visitor checks.
+func skipped(s config.Site, r *http.Request) bool {
+	return len(s.SkipPaths) > 0 && s.SkipInspection(path.Clean("/"+r.URL.Path))
+}
+
 // shouldInspect decides whether the WAF looks at a request.
 func shouldInspect(s config.Site, haveEngine bool, r *http.Request) bool {
 	if s.Mode == config.ModeOff || !haveEngine {
@@ -349,6 +378,8 @@ func requestLog(r *http.Request, host string, st *reqState, sw *statusWriter, st
 	switch {
 	case st.outcome.Blocked:
 		action = storage.RequestBlocked
+	case st.outcome.Challenged:
+		action = storage.RequestChallenged
 	case st.outcome.Monitored:
 		action = storage.RequestMonitored
 	case st.outcome.Error:

@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -42,6 +43,9 @@ type Config struct {
 	TLS      TLS          `yaml:"tls" json:"tls"`
 	Defaults SiteDefaults `yaml:"defaults" json:"defaults"`
 	Sites    []Site       `yaml:"sites" json:"sites"`
+	// Challenge sets how visitors prove they're people when a site or an
+	// access rule asks for a check.
+	Challenge Challenge `yaml:"challenge" json:"challenge"`
 
 	// Path is the file the config was loaded from ("" if none).
 	Path string `yaml:"-" json:"path"`
@@ -69,6 +73,82 @@ type TLS struct {
 	Staging bool   `yaml:"staging" json:"staging"` // use Let's Encrypt staging (for testing)
 	CA      string `yaml:"ca" json:"ca"`           // custom ACME directory URL
 }
+
+// Challenge providers.
+const (
+	ChallengePoW       = "pow"       // built in: the browser solves a small puzzle
+	ChallengeTurnstile = "turnstile" // Cloudflare Turnstile
+	ChallengeHCaptcha  = "hcaptcha"  // hCaptcha
+)
+
+// Challenge is how visitors are checked. The built-in check needs no
+// account: the visitor's browser solves a small proof-of-work puzzle in
+// about a second, which costs a person nothing but makes floods expensive.
+// Turnstile and hCaptcha need a site key and secret key from the provider.
+type Challenge struct {
+	Provider   string `yaml:"provider" json:"provider"`     // pow (default), turnstile or hcaptcha
+	Difficulty int    `yaml:"difficulty" json:"difficulty"` // pow: leading zero bits, 12 to 24 (default 18)
+	// ValidFor is how long a visitor who passed isn't asked again, e.g.
+	// "1h" (default) or "30m"; at most "168h".
+	ValidFor  string `yaml:"valid_for" json:"valid_for"`
+	SiteKey   string `yaml:"site_key,omitempty" json:"site_key"`
+	SecretKey string `yaml:"secret_key,omitempty" json:"secret_key,omitempty"`
+}
+
+// Normalize fills in defaults.
+func (c *Challenge) Normalize() {
+	c.Provider = lower(c.Provider)
+	if c.Provider == "" {
+		c.Provider = ChallengePoW
+	}
+	if c.Difficulty == 0 {
+		c.Difficulty = 18
+	}
+	c.ValidFor = strings.TrimSpace(c.ValidFor)
+	if c.ValidFor == "" {
+		c.ValidFor = "1h"
+	}
+	c.SiteKey, c.SecretKey = strings.TrimSpace(c.SiteKey), strings.TrimSpace(c.SecretKey)
+}
+
+// Duration returns ValidFor as a duration (one hour if it doesn't parse).
+func (c Challenge) Duration() time.Duration {
+	d, err := time.ParseDuration(c.ValidFor)
+	if err != nil || d <= 0 {
+		return time.Hour
+	}
+	return d
+}
+
+// Validate checks normalized challenge settings.
+func (c Challenge) Validate() error {
+	switch c.Provider {
+	case ChallengePoW:
+	case ChallengeTurnstile, ChallengeHCaptcha:
+		if c.SiteKey == "" || c.SecretKey == "" {
+			return fmt.Errorf("challenge: %s needs a site_key and a secret_key", c.Provider)
+		}
+	default:
+		return fmt.Errorf("challenge.provider must be pow, turnstile or hcaptcha, not %q", c.Provider)
+	}
+	if c.Difficulty < 12 || c.Difficulty > 24 {
+		return fmt.Errorf("challenge.difficulty must be 12 to 24, not %d", c.Difficulty)
+	}
+	d, err := time.ParseDuration(c.ValidFor)
+	if err != nil || d < 5*time.Minute || d > 168*time.Hour {
+		return fmt.Errorf("challenge.valid_for must be a duration from 5m to 168h, such as 1h, not %q", c.ValidFor)
+	}
+	if len(c.SiteKey) > 200 || len(c.SecretKey) > 200 {
+		return errors.New("challenge keys are too long")
+	}
+	return nil
+}
+
+// Site challenge settings.
+const (
+	ChallengeOff = "off" // only access rules can ask for a check
+	ChallengeAll = "all" // every visitor is checked once per valid_for
+)
 
 // SiteDefaults apply to sites that don't set a value.
 type SiteDefaults struct {
@@ -104,6 +184,10 @@ type Site struct {
 	// RateLimits are stricter limits for paths, such as a login page. Each
 	// is counted on its own, per IP address.
 	RateLimits []RateLimitRule `yaml:"rate_limits,omitempty" json:"rate_limits"`
+	// Challenge "all" checks every visitor before they reach the site (see
+	// the top-level challenge settings); "off" (default) leaves it to access
+	// rules.
+	Challenge string `yaml:"challenge,omitempty" json:"challenge"`
 
 	// Reverse proxy settings.
 
@@ -319,6 +403,7 @@ func (c *Config) applyDefaults() {
 	} else if strings.EqualFold(s.GeoIP, "off") {
 		s.GeoIP = "off"
 	}
+	c.Challenge.Normalize()
 	d := &c.Defaults
 	d.Mode, d.Fail, d.Headers = lower(d.Mode), lower(d.Fail), lower(d.Headers)
 	if d.Mode == "" {
@@ -376,6 +461,9 @@ func (c *Config) Normalize(s *Site) {
 	s.MaxBody = strings.TrimSpace(s.MaxBody)
 	s.LoadBalance = lower(s.LoadBalance)
 	s.RateLimits = cleanRateLimits(s.RateLimits)
+	if s.Challenge = lower(s.Challenge); s.Challenge == "" {
+		s.Challenge = ChallengeOff
+	}
 	if s.LoadBalance == "" {
 		s.LoadBalance = LBRoundRobin
 	}
@@ -596,6 +684,9 @@ func (c *Config) Validate() error {
 	if c.Server.BodyInspect < 1024 {
 		errs = append(errs, fmt.Errorf("server.body_inspect_limit must be at least 1KB"))
 	}
+	if err := c.Challenge.Validate(); err != nil {
+		errs = append(errs, err)
+	}
 	if err := validateSiteFields(c.Defaults); err != nil {
 		errs = append(errs, fmt.Errorf("defaults: %w", err))
 	}
@@ -689,6 +780,9 @@ func validateProxyFields(s *Site) error {
 	}
 	if len(s.RateLimits) > 20 {
 		return errors.New("rate_limits can have at most 20 rules")
+	}
+	if s.Challenge != "" && s.Challenge != ChallengeOff && s.Challenge != ChallengeAll {
+		return fmt.Errorf("challenge must be off or all, not %q", s.Challenge)
 	}
 	seenLimit := map[string]bool{}
 	for _, r := range s.RateLimits {

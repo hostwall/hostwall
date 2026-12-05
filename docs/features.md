@@ -25,7 +25,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | Rate limiting | ✅ | ✅ | ✅ | ✅ | Per site, path and IP |
 | HTTP flood (layer 7 DDoS) protection | ✅ | 💰 | ? | ✅ | Phase 2 |
 | "I'm under attack" switch | ? | ➖ | ➖ | ➖ | Phase 2 |
-| Bot challenge | ✅ | ✅ | 💰 | ➖ | Phase 2: proof-of-work, Turnstile, hCaptcha |
+| Bot challenge | ✅ | ✅ | 💰 | ➖ | Proof-of-work (built in), Turnstile, hCaptcha; per site or access rule |
 | Verified good bots and AI-crawler control | partial | partial | ✅ | partial | Phase 2 |
 | Fake-bot detection by IP | ? | ✅ rDNS | ? | ✅ | Phase 2 from published bot IP ranges |
 | IP / country / ASN / rDNS / user-agent / URL lists, greylist | ✅ | ✅ | ✅ | ✅ | IP, CIDR and country lists now; the rest Phase 2 |

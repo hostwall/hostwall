@@ -200,6 +200,30 @@ Write these values in lowercase: `open`, not `Open`.
 
 ---
 
+## challenge
+
+How visitors are checked when a site has `challenge: all` or an [access rule](./dashboard.md#access-rules) asks for a check. See [Visitor checks](#visitor-checks).
+
+```yaml
+challenge:
+  provider: pow        # pow (built in), turnstile or hcaptcha
+  difficulty: 18       # pow only
+  valid_for: 1h        # how long a visitor who passed isn't asked again
+  # site_key: ...      # turnstile and hcaptcha
+  # secret_key: ...
+```
+
+| Key | Values | Default | Notes |
+| --- | --- | --- | --- |
+| `provider` | `pow`, `turnstile`, `hcaptcha` | `pow` | `pow` is built in and needs no account: the browser solves a small proof-of-work puzzle by itself. `turnstile` uses [Cloudflare Turnstile](https://www.cloudflare.com/products/turnstile/) and `hcaptcha` uses [hCaptcha](https://www.hcaptcha.com/); both need a site key and secret key from that service. |
+| `difficulty` | `12` to `24` | `18` | How much work the built-in puzzle takes. Each step up doubles it: `18` takes a fraction of a second on a laptop and about a second on an older phone. |
+| `valid_for` | duration, `5m` to `168h` | `1h` | How long a visitor who passed isn't asked again, written like `30m`, `1h` or `24h`. |
+| `site_key`, `secret_key` | text | | For `turnstile` and `hcaptcha`. Keep the secret key out of version control, or set it in the dashboard instead. |
+
+**Settings → Visitor check** in the dashboard can change all of these. A value saved there takes precedence over the file, and **Use config file** goes back to it.
+
+---
+
 ## sites
 
 A list of sites. Each site is one website or API, reached by one or more hostnames.
@@ -216,6 +240,7 @@ sites:
     headers: basic
     compress: true
     rate_limit: 600          # requests a minute per IP address; 0 = off
+    challenge: "off"         # "all" checks every visitor first
     rate_limits:             # stricter limits for some paths
       - { path: /login, requests: 10, per: minute, methods: [POST] }
       - { path: /api, requests: 50, per: second }
@@ -243,6 +268,7 @@ sites:
 | `inspect_static` | bool | `false` | Also inspect static files. By default, simple `GET` and `HEAD` requests for files such as `.css`, `.js`, `.png` or `.woff2`, with no query string and no body, skip the WAF to save CPU. Turn this on if your app generates responses under such extensions. |
 | `log_requests` | bool | `true` | Record this site's requests in the [request log](#request-log). |
 | `rate_limit` | integer | `0` (off) | The most requests one IP address may make per minute, `10` to `1000000`. See [Rate limiting](#rate-limiting). |
+| `challenge` | `off`, `all` | `off` | `all` asks every visitor to pass a short browser check before they reach the site. See [Visitor checks](#visitor-checks). |
 | `rate_limits` | list | `[]` | Stricter limits for paths, such as a login page. Each has a `path`, `requests` (`1` to `1000000`), `per` (`second`, `minute` or `hour`, default `minute`) and optional `methods` such as `[POST]`. At most 20. See [Limits for paths](#limits-for-paths). |
 | `host_header` | `""`, `upstream` or hostname | `""` | The `Host` header sent to your app. `""` sends the visitor's host (what most apps expect). `upstream` sends the host of the upstream address, for hosted services that only answer to their own name. Any other value, such as `internal.example.com`, is sent as written. |
 | `tls_skip_verify` | bool | `false` | Accept any certificate from an `https://` upstream, for an app on your own network with a self-signed certificate. Traffic is still encrypted, but not protected against someone in the middle, so only use it on a network you trust. |
@@ -259,7 +285,7 @@ Notes:
 - Wildcard hostnames such as `*.example.com` pass validation but **don't match any requests yet**. List each hostname in `aliases` instead.
 - An `https://` upstream must have a certificate that is valid for its hostname, unless `tls_skip_verify` is on.
 - WebSockets and HTTP/2 work without any setting.
-- For sites from the config file, the dashboard can change `rate_limit` and `rate_limits` (they're protection settings) but not the reverse proxy settings, which stay in the file like `upstream`.
+- For sites from the config file, the dashboard can change `rate_limit`, `rate_limits` and `challenge` (they're protection settings) but not the reverse proxy settings, which stay in the file like `upstream`.
 
 ### What HostWall sends to your app
 
@@ -323,6 +349,24 @@ rate_limits:
 - When several rules match, only the most specific counts the request: the longest path, and a rule for some methods before a rule for all of them.
 - Each rule is counted on its own, per IP address, in clock seconds, minutes or hours. A request also counts towards the site-wide `rate_limit`, and going over either one refuses it.
 - In block mode a visitor over the limit gets the `429` page with a `Retry-After` header until the window ends. The Attacks page shows which path's limit was hit.
+
+## Visitor checks
+
+A visitor check (a challenge) makes sure a visitor is a person using a real browser before they reach the site. Turn it on for every visitor of a site with `challenge: all` (or **Check every visitor** on the site page), or for some visitors with an access rule that **checks** an address, a range or a country instead of blocking it.
+
+1. A visitor without a pass gets the check page, with status `403` and an `X-Hostwall-Challenge: 1` header.
+2. With the built-in check, their browser solves a small puzzle by itself and continues, usually within a second. With Turnstile or hCaptcha, they complete the widget (often without clicking).
+3. HostWall sets the `hw_clear` cookie and sends them back to the page they asked for. The cookie is signed, lasts for `valid_for`, and only works for that site, the same browser and the same network (the same IPv4 /24 or IPv6 /64). HostWall removes it before the request reaches your app.
+
+Things to know:
+
+- **Scripts and API clients can't pass a check**, because they don't run JavaScript. Don't turn on `challenge: all` for an API, or add its paths to `skip_paths`, which also skip the check. Always-allowed addresses are never checked.
+- Checks apply in **monitor** and **block** mode. A site that is `off` never checks.
+- A form sent without a pass loses its data: the visitor is checked and then sent to the site's home page. They normally pass when they first open the page with the form.
+- Search engines can't pass a check either. Verified good bots skip the check in a later version; until then, avoid `challenge: all` on pages you want indexed, except during an attack.
+- The answer goes to `/.hostwall/challenge` on the site itself. That path never reaches your app.
+- Requests that got the check page show as **Checked** on the Requests page.
+- The key that signs passes is created on first start and stored in the database, so passes survive restarts and work on every server that shares the database.
 
 ## Modes
 

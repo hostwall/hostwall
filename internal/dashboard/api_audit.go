@@ -58,6 +58,7 @@ func siteChanges(a, b config.Site) string {
 	add("inspect static files", onOff(a.InspectStatic), onOff(b.InspectStatic))
 	add("rate limit", perMinute(a.RateLimit), perMinute(b.RateLimit))
 	add("path rate limits", rateRules(a.RateLimits), rateRules(b.RateLimits))
+	add("visitor check", a.Challenge, b.Challenge)
 	add("host header", a.HostHeader, b.HostHeader)
 	add("verify app certificate", onOff(!a.TLSSkipVerify), onOff(!b.TLSSkipVerify))
 	add("timeout", seconds(a.Timeout), seconds(b.Timeout))

@@ -89,8 +89,8 @@ func (s *Server) handleAccessCreate(w http.ResponseWriter, r *http.Request, u st
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.Action != storage.AccessBlock && in.Action != storage.AccessAllow {
-		writeError(w, http.StatusBadRequest, `action must be "block" or "allow"`)
+	if in.Action != storage.AccessBlock && in.Action != storage.AccessAllow && in.Action != storage.AccessChallenge {
+		writeError(w, http.StatusBadRequest, `action must be "block", "challenge" or "allow"`)
 		return
 	}
 	var p netip.Prefix
@@ -100,8 +100,8 @@ func (s *Server) handleAccessCreate(w http.ResponseWriter, r *http.Request, u st
 		case !geoip.Known(country):
 			writeError(w, http.StatusBadRequest, "unknown country code "+strconv.Quote(in.Country))
 			return
-		case in.Action != storage.AccessBlock:
-			writeError(w, http.StatusBadRequest, "countries can only be blocked; allow trusted addresses instead")
+		case in.Action == storage.AccessAllow:
+			writeError(w, http.StatusBadRequest, "countries can be blocked or challenged, not allowed; allow trusted addresses instead")
 			return
 		case s.o.Geo.Status().Mode == geoip.ModeOff:
 			writeError(w, http.StatusBadRequest, "country rules need geolocation; set server.geoip to auto or a .mmdb file")
@@ -184,8 +184,11 @@ func accessTarget(a storage.AccessRule) string {
 
 func accessText(a storage.AccessRule) string {
 	verb := "block"
-	if a.Action == storage.AccessAllow {
+	switch a.Action {
+	case storage.AccessAllow:
 		verb = "always allow"
+	case storage.AccessChallenge:
+		verb = "challenge"
 	}
 	where := "all sites"
 	if a.Site != "" {

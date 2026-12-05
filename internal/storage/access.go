@@ -12,6 +12,9 @@ import (
 const (
 	AccessBlock = "block" // refuse requests from the address
 	AccessAllow = "allow" // always let requests through, without WAF inspection
+	// AccessChallenge asks visitors from the address or country to pass a
+	// check (see config.Challenge) before they reach the site.
+	AccessChallenge = "challenge"
 )
 
 // CategoryBlockedIP is the event category for requests refused by a block

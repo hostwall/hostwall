@@ -20,6 +20,7 @@ type SiteOverride struct {
 	LogRequests   *bool            `json:"log_requests,omitempty"`
 	RateLimit     *int             `json:"rate_limit,omitempty"`
 	RateLimits    *[]RateLimitRule `json:"rate_limits,omitempty"`
+	Challenge     *string          `json:"challenge,omitempty"`
 }
 
 // Empty reports whether the override changes nothing.
@@ -72,6 +73,10 @@ func (o SiteOverride) Apply(s *Site) {
 		s.RateLimits = cleanRateLimits(*o.RateLimits)
 		mark("rate_limits")
 	}
+	if o.Challenge != nil {
+		s.Challenge = *o.Challenge
+		mark("challenge")
+	}
 }
 
 // DiffOverride returns the override that turns base (a normalised file
@@ -116,6 +121,9 @@ func DiffOverride(base, want Site) SiteOverride {
 	if want.RateLimit != base.RateLimit {
 		v := want.RateLimit
 		o.RateLimit = &v
+	}
+	if c := lower(want.Challenge); c != "" && c != base.Challenge && !(c == ChallengeOff && base.Challenge == "") {
+		o.Challenge = &c
 	}
 	if want.RateLimits != nil {
 		rl := cleanRateLimits(want.RateLimits)

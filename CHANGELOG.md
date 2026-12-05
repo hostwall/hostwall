@@ -6,6 +6,7 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 ### Added
 
+- **Visitor checks** (challenges): a short browser check before visitors reach a site. The built-in check is a proof-of-work puzzle the browser solves by itself, with no account or third party; Cloudflare Turnstile and hCaptcha are options. Turn it on for every visitor of a site (`challenge: all`, **Check every visitor** on the site page) or for some visitors with a new **Check visitors** action on access rules, for addresses, ranges and countries. Visitors who pass get a signed cookie tied to the site, their browser and network, valid for an hour by default. Set the kind of check under **Settings → Visitor check** or in the new `challenge` config section. Checked requests show as **Checked** on the Requests page.
 - **Rate limits for paths** (`rate_limits`): stricter limits for a login page, an API or any other path, per second, minute or hour, optionally for some methods only. The most specific path wins, and each is counted per IP address on top of the site-wide limit. Edit them on the site page too.
 
 ## [0.2.0] - 2026-12-05

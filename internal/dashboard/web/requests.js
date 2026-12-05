@@ -9,7 +9,7 @@ import { ruleDialog } from './access.js';
 import { loadGeo, countryName, countryChip } from './geo.js';
 
 const STATUSES = [['', 'Any status'], ['2xx', '2xx success'], ['3xx', '3xx redirect'], ['4xx', '4xx client error'], ['5xx', '5xx server error']];
-const ACTIONS = [['', 'Any result'], ['allowed', 'Allowed'], ['blocked', 'Blocked'], ['monitored', 'Would block'], ['error', 'Error']];
+const ACTIONS = [['', 'Any result'], ['allowed', 'Allowed'], ['blocked', 'Blocked'], ['monitored', 'Would block'], ['challenged', 'Checked'], ['error', 'Error']];
 const METHODS = [['', 'Any method'], ...['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => [m, m])];
 const FILTER_KEYS = ['site', 'status', 'action', 'method', 'ip', 'country', 'q'];
 const MAX_ROWS = 1000; // rows kept on screen while live
@@ -43,6 +43,7 @@ function resultBadge(action) {
   switch (action) {
     case 'blocked': return badge('block', 'Blocked', true);
     case 'monitored': return badge('monitor', 'Would block', true);
+    case 'challenged': return badge('check', 'Checked', true);
     case 'error': return badge('block', 'Error', true);
     default: return badge('ok', 'Allowed', true);
   }

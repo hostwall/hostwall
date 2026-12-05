@@ -69,7 +69,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 **Main users:** self-hosters and small businesses / agencies.
 
 - [ ] Rate limits per site, path and IP; HTTP flood (layer 7 DDoS) protection; "I'm under attack" switch *Per-site and per-path rate limits per IP address are done.*
-- [ ] Proof-of-work challenge; Turnstile and hCaptcha options; cookie/JS challenge
+- [x] Proof-of-work challenge; Turnstile and hCaptcha options; cookie/JS challenge *Per site (check every visitor) and per access rule (addresses, ranges, countries).*
 - [ ] Verified good bots and AI-crawler controls; fake-bot detection by IP
 - [ ] IP, country, ASN, reverse-DNS, user-agent and URL allow / block / greylist *IP and CIDR allow / block lists per site, with expiry, and country blocking (own MMDB reader, DB-IP Lite) are done.*
 - [ ] Threat feeds: cloud-ip-ranges, DNS blocklists, CrowdSec blocklist import

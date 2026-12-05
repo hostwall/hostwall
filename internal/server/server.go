@@ -187,6 +187,10 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	if err != nil {
 		s.log.Warn("ignoring unreadable custom block pages", "err", err)
 	}
+	challenger, err := s.challenger(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
 	trusted, err := config.ParseTrustedProxies(cfg.Server.TrustedProxies)
 	if err != nil {
 		return nil, err
@@ -194,7 +198,7 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	table, err := proxy.NewTable(sites, proxy.TableOptions{
 		Engine: engine, TrustedProxies: trusted, HTTPSAddr: cfg.Server.HTTPS,
 		Transport: s.transport, Recorder: s.rec, Log: s.log,
-		AccessRules: access, BlockPages: pages, Country: s.countryLookup(),
+		AccessRules: access, BlockPages: pages, Country: s.countryLookup(), Challenger: challenger,
 	})
 	if err != nil {
 		return nil, err
@@ -221,6 +225,26 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	s.mu.Unlock()
 	s.log.Info("configuration applied", "sites", len(sites), "exceptions", len(exceptions), "access_rules", len(access), "waf_compile", engine.BuildTime.Round(time.Millisecond))
 	return table, nil
+}
+
+// challenger returns the visitor check settings in use: the Settings
+// page's where saved, else the config file's.
+func (s *Server) challenger(ctx context.Context, cfg *config.Config) (*proxy.Challenger, error) {
+	key, err := s.db.ChallengeKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c := cfg.Challenge
+	if saved, err := s.db.ChallengeSettings(ctx); err != nil {
+		s.log.Warn("ignoring unreadable challenge settings", "err", err)
+	} else if saved != nil {
+		if err := saved.Validate(); err != nil {
+			s.log.Warn("ignoring invalid challenge settings from the dashboard", "err", err)
+		} else {
+			c = *saved
+		}
+	}
+	return proxy.NewChallenger(key, c), nil
 }
 
 // countryLookup returns the country lookup for country access rules, or

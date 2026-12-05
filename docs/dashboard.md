@@ -60,7 +60,7 @@ The Sites page lists every protected site with its domain and aliases, its upstr
 
 - **Add site** opens its own page, with a connection check (DNS and app reachability) beside the settings. See [Add a site](./add-a-site.md).
   - **Where your app runs:** the app address, load balancing (when there are several), the host header sent to the app, and whether to verify an `https://` app's certificate.
-  - **Protection:** mode, paranoia level, a **rate limit per IP address** and **stricter limits for paths**: add a row for each path (for example `/login`, 10 a minute, POST only).
+  - **Protection:** mode, paranoia level, a **rate limit per IP address**, **stricter limits for paths** (add a row for each path, for example `/login`, 10 a minute, POST only) and **Check every visitor**, which asks every visitor to pass a short browser check first (see [Visitor checks](./configuration.md#visitor-checks)).
   - **Reverse proxy:** response timeout, largest upload, headers sent to your app and to visitors, and compression.
   - **Advanced:** HTTPS, security headers, what to do if inspection fails, paths to skip, the request log and static file inspection.
   See the [site options](./configuration.md#sites) for what each one does.
@@ -89,7 +89,7 @@ Requests refused because the address is on your block list show **IP on block li
 
 ## Requests
 
-The Requests page shows every request your sites received, newest first: time, status, method and path, result (**Allowed**, **Blocked**, **Would block** or **Error**), time taken, site and client IP.
+The Requests page shows every request your sites received, newest first: time, status, method and path, result (**Allowed**, **Blocked**, **Would block**, **Checked** or **Error**), time taken, site and client IP.
 
 - **Live:** new requests appear at the top every few seconds. Click **Live** to pause.
 - **Filters:** site, status class (2xx to 5xx), result and method, and a search box that matches the path, user agent, request ID or an exact IP. Filters are kept in the URL, so you can bookmark or share a view.
@@ -99,16 +99,17 @@ The attack detail page links to **All requests from this IP**, to see what else 
 
 ## Access rules
 
-The Access rules page blocks IP addresses, ranges and countries, or always lets trusted addresses through. Click **Add rule**, or use **Block this IP** on an attack or a request.
+The Access rules page blocks or checks IP addresses, ranges and countries, or always lets trusted addresses through. Click **Add rule**, choose what the rule is for (**IP address**, **Country** or **Always allow**) and what happens (**Block** or **Check visitors**), or use **Block this IP** on an attack or a request.
 
 - **Block:** requests from the address get the [block page](#block-page) with status 403, and appear on the Attacks page as **IP on block list**.
+- **Check visitors:** visitors from the address, range or country get a short browser check before they reach the site, and aren't asked again for a while. People pass without doing anything; most bots and scripts don't. Use it for a country you rarely see real visitors from, or a hosting provider's range that bots come from. See [Visitor checks](./configuration.md#visitor-checks).
 - **Always allow:** requests from the address skip attack inspection. Use it only for addresses you trust, such as your office or an uptime monitor.
 - **Block country:** every visitor whose address is in the country gets the block page, and the request appears on the Attacks page as **Country on block list**. Search engines crawling from there are blocked too, so use it for countries you don't serve. Country rules need [geolocation](./configuration.md#geolocation).
 - **Address or range:** a single IPv4 or IPv6 address, or a range in CIDR form such as `203.0.113.0/24`. Ranges can't be wider than /8 for IPv4 or /16 for IPv6.
 - **Applies to:** one site, or all sites.
 - **Expires:** never, or after 1 hour to 90 days. Expired rules stop applying at once, stay listed (dimmed) for a day, then are deleted.
 
-Address rules are checked before country rules, and "always allow" wins over "block", so an allowed address gets in even from a blocked country. A site in monitor mode only records requests from blocked addresses and lets them through; a site that is off ignores access rules. The dashboard itself is never blocked, but if a rule covers your own address you are warned, because you may be locked out of your sites.
+Address rules are checked before country rules. "Always allow" wins over "block", which wins over "check", so an allowed address gets in even from a blocked country. A site in monitor mode only records requests from blocked addresses and lets them through; a site that is off ignores access rules. The dashboard itself is never blocked, but if a rule covers your own address you are warned, because you may be locked out of your sites.
 
 Rules are stored in the database, included in [backups](./backups.md), and apply within a couple of seconds.
 
@@ -127,7 +128,7 @@ The Activity page is the audit log: who changed what, and when, grouped by day. 
 - sign-ins, failed sign-ins and sign-outs, password changes, and turning two-factor sign-in on or off
 - sites added, changed (with what changed, for example `mode block → monitor`), reset to the config file or deleted
 - exceptions and access rules added or deleted
-- changes to the request log and block page settings
+- changes to the request log, visitor check and block page settings
 - changes made with the `hostwall` command (`site add`, `site mode`, `site remove`, `admin reset`), shown as **Command line**
 
 Each entry shows the user and their IP address. Filter by kind (**Sign-ins**, **Sites**, **Access**, **Exceptions**, **Settings**, **Account**) or search by site, IP, user or details. Entries are kept for 365 days.
@@ -138,6 +139,7 @@ The Settings page shows the system's status and your account.
 
 - **Account:** your username and **Change password**. Changing your password signs out your other sessions. The password must be at least 10 characters.
 - **Block page:** see [below](#block-page).
+- **Visitor check:** the kind of check visitors get when a site checks every visitor or an access rule checks them: **Built in** (a proof-of-work puzzle the browser solves by itself, with a difficulty), **Cloudflare Turnstile** or **hCaptcha** (paste the site key and secret key), and how long a visitor who passed is trusted. The secret key is never shown again; leave it empty to keep it. A value set here takes precedence over the [config file](./configuration.md#challenge).
 - **Request log:** turn recording of every request on or off and choose how long it is kept (1 to 90 days). A value set here takes precedence over the config file; **Use config file** goes back to it.
 - **Two-factor sign-in:** click **Turn on two-factor sign-in**, scan the QR code with an authenticator app (or type the setup key), and enter the 6-digit code. Once it's on, every sign-in asks for a code. Turning it off needs your password and a current code.
 - **System:** version, uptime, memory use, database size, when the configuration last changed, and any error from the last change.

@@ -100,6 +100,7 @@ function siteOptions(st) {
   if (st.inspect_static) opts.push(h('span', { class: 'site-opt' }, 'Inspects static files'));
   if (st.log_requests === false) opts.push(h('span', { class: 'site-opt' }, 'Request log off'));
   if (st.compress === false) opts.push(h('span', { class: 'site-opt' }, 'Compression off'));
+  if (st.challenge === 'all') opts.push(h('span', { class: 'site-opt' }, 'Checks every visitor'));
   if (st.rate_limit) opts.push(h('span', { class: 'site-opt' }, `Rate limit ${num(st.rate_limit)}/min`));
   const rl = st.rate_limits || [];
   if (rl.length) opts.push(h('span', { class: 'site-opt', title: rl.map((r) => `${(r.methods || []).join(',')} ${r.path} ${r.requests}/${r.per}`.trim()).join('\n') }, `${rl.length} path ${rl.length === 1 ? 'limit' : 'limits'}`));
@@ -180,7 +181,7 @@ function siteBody(st, overrides = {}) {
     paranoia: st.paranoia || 1, fail: st.fail || 'open', tls: st.tls || 'auto', headers: st.headers || 'basic',
     // Always sent, so changing one setting keeps the others (and their overrides).
     compress: st.compress !== false, skip_paths: st.skip_paths || [], inspect_static: !!st.inspect_static, log_requests: st.log_requests !== false,
-    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
+    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
     max_body: st.max_body || '', load_balance: st.load_balance || 'round_robin', request_headers: st.request_headers || [], response_headers: st.response_headers || [],
     ...overrides,
   };
@@ -277,7 +278,7 @@ export const siteHref = (domain) => `#/sites/${encodeURIComponent(domain)}`;
 const NEW_SITE = {
   domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, fail: 'open', tls: 'auto', headers: 'basic',
   compress: true, skip_paths: [], inspect_static: false, log_requests: true,
-  rate_limit: 0, rate_limits: [], host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
+  rate_limit: 0, rate_limits: [], challenge: 'off', host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
 };
 
 /**
@@ -401,6 +402,9 @@ export async function renderSiteEditor(main, ctx, arg) {
   hostSel.addEventListener('change', syncProxy);
   const rate = presetSelect([[0, 'Off'], [60, '60 a minute (1 a second)'], [120, '120 a minute'], [300, '300 a minute'], [600, '600 a minute (10 a second)'], [1200, '1,200 a minute'], [3000, '3,000 a minute']], v.rate_limit);
   const pathLimits = pathLimitsEditor(v.rate_limits);
+  const checkAll = switchRow(v.challenge === 'all', 'Check every visitor',
+    h('span', null, 'Visitors get a short browser check before they reach the site, then aren\u2019t asked again for a while. Use it during an attack or for a site that bots hammer. Paths to skip and always-allowed addresses aren\u2019t checked. ',
+      h('a', { class: 'link', href: '#/settings' }, 'Choose the kind of check'), '.'));
   const timeout = presetSelect([[0, 'No limit'], [10, '10 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']], v.timeout, locked.has('timeout'));
   const maxBody = presetSelect([['', 'No limit'], ['1MB', '1 MB'], ['10MB', '10 MB'], ['50MB', '50 MB'], ['100MB', '100 MB'], ['1GB', '1 GB']], v.max_body, locked.has('max_body'));
   const reqHeaders = h('textarea', { rows: '3', placeholder: 'X-Served-By: hostwall\n-Cookie', spellcheck: 'false', class: 'mono', disabled: locked.has('request_headers') });
@@ -429,7 +433,7 @@ export async function renderSiteEditor(main, ctx, arg) {
         paranoia: Number(paranoia.value), fail: fail.value, tls: tls.value, headers: headers.value,
         compress: compress.input.checked, inspect_static: inspectStatic.input.checked, log_requests: logReq.input.checked,
         skip_paths: skipPaths.value.split('\n').map((x) => x.trim()).filter(Boolean),
-        rate_limit: Number(rate.value), rate_limits: pathLimits.value(), timeout: Number(timeout.value), max_body: maxBody.value,
+        rate_limit: Number(rate.value), rate_limits: pathLimits.value(), challenge: checkAll.input.checked ? 'all' : 'off', timeout: Number(timeout.value), max_body: maxBody.value,
         load_balance: lb.value, tls_skip_verify: !verify.input.checked,
         host_header: hostSel.value === 'visitor' ? '' : hostSel.value === 'upstream' ? 'upstream' : hostCustom.value.trim(),
         request_headers: reqHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
@@ -477,7 +481,8 @@ export async function renderSiteEditor(main, ctx, arg) {
       paranoia, parHint),
     field('Rate limit per IP address', rate, 'Visitors over the limit get "Too many requests" until the next minute (monitor mode only records them). Always-allowed addresses are never limited.'),
     h('div', { class: 'field' }, h('span', { class: 'label' }, 'Stricter limits for paths (optional)'), pathLimits.el,
-      h('div', { class: 'hint' }, 'For pages that attract brute force, like /login or /wp-login.php. A path covers everything below it; the most specific path wins. Counted per IP address, separately from the site limit.'))),
+      h('div', { class: 'hint' }, 'For pages that attract brute force, like /login or /wp-login.php. A path covers everything below it; the most specific path wins. Counted per IP address, separately from the site limit.')),
+    h('div', { class: 'option-list' }, checkAll.el)),
   section(4, 'Reverse proxy', 'How requests reach your app and how answers come back.',
     h('div', { class: 'form-row' },
       field('App response timeout', timeout, lockHint('timeout', 'How long to wait for your app to start answering. Visitors get "Website unavailable" after that.')),

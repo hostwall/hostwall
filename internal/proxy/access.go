@@ -16,7 +16,9 @@ type accessRule struct {
 	country string // ISO code for a country rule; prefix is then unset
 	prefix  netip.Prefix
 	allow   bool
-	expires time.Time // zero: never
+	// challenge asks for a visitor check instead of blocking.
+	challenge bool
+	expires   time.Time // zero: never
 }
 
 // accessList holds the IP block and allow rules and the country block
@@ -38,10 +40,10 @@ func compileAccess(rules []storage.AccessRule, now time.Time, country func(netip
 		if r.Expired(now) {
 			continue
 		}
-		ar := accessRule{id: r.ID, site: r.Site, cidr: r.CIDR, allow: r.Action == storage.AccessAllow}
+		ar := accessRule{id: r.ID, site: r.Site, cidr: r.CIDR, allow: r.Action == storage.AccessAllow, challenge: r.Action == storage.AccessChallenge}
 		if r.Country != "" {
 			if country == nil || ar.allow {
-				continue // countries can only be blocked
+				continue // countries can be blocked or challenged, not allowed
 			}
 			ar.country = r.Country
 			l.countries = country
@@ -66,8 +68,9 @@ func compileAccess(rules []storage.AccessRule, now time.Time, country func(netip
 
 // match returns the rule that decides a request from ip to site, or nil.
 // Address rules come first, and among them "always allow" wins over
-// "block", so a trusted address can't be locked out by a wider block range
-// or a blocked country.
+// "block", which wins over "challenge", so a trusted address can't be
+// locked out by a wider block range or a blocked country. Among country
+// rules, "block" wins over "challenge".
 func (l *accessList) match(site, ip string, now time.Time) *accessRule {
 	if l == nil || (len(l.global) == 0 && len(l.bySite[site]) == 0) {
 		return nil
@@ -78,23 +81,30 @@ func (l *accessList) match(site, ip string, now time.Time) *accessRule {
 	}
 	addr = addr.Unmap()
 	live := func(r *accessRule) bool { return r.expires.IsZero() || r.expires.After(now) }
-	var block *accessRule
+	var block, challenge *accessRule
 	for _, set := range [][]accessRule{l.bySite[site], l.global} {
 		for i := range set {
 			r := &set[i]
 			if r.country != "" || !r.prefix.Contains(addr) || !live(r) {
 				continue
 			}
-			if r.allow {
+			switch {
+			case r.allow:
 				return r
-			}
-			if block == nil {
+			case r.challenge:
+				if challenge == nil {
+					challenge = r
+				}
+			case block == nil:
 				block = r
 			}
 		}
 	}
-	if block != nil || l.countries == nil {
+	if block != nil {
 		return block
+	}
+	if l.countries == nil {
+		return challenge
 	}
 	cc := ""
 	for _, set := range [][]accessRule{l.bySite[site], l.global} {
@@ -108,12 +118,18 @@ func (l *accessList) match(site, ip string, now time.Time) *accessRule {
 					return nil
 				}
 			}
-			if r.country == cc {
+			if r.country != cc {
+				continue
+			}
+			if !r.challenge {
 				return r
+			}
+			if challenge == nil {
+				challenge = r
 			}
 		}
 	}
-	return nil
+	return challenge
 }
 
 // rateEvent builds the event for a request over the site's rate limit.
