@@ -59,17 +59,17 @@ func TestPathLimitsMostSpecificFirst(t *testing.T) {
 	}})}
 	now := time.Unix(9000, 0)
 	r := httptest.NewRequest("GET", "http://order.example.com/api/./login", nil)
-	if s.checkRate(r, "198.51.100.1", now) != nil {
+	if s.checkRate(r, "198.51.100.1", now, true) != nil {
 		t.Fatal("first request limited")
 	}
-	hit := s.checkRate(r, "198.51.100.1", now)
+	hit := s.checkRate(r, "198.51.100.1", now, true)
 	if hit == nil || hit.path != "/api/login" {
 		t.Fatalf("hit = %+v, want the /api/login rule", hit)
 	}
 	if got := hit.l.retryAfter(now.Add(15 * time.Second)); got != 45 {
 		t.Errorf("retry after %d, want 45", got)
 	}
-	if s.checkRate(httptest.NewRequest("GET", "http://order.example.com/api/other", nil), "198.51.100.1", now) != nil {
+	if s.checkRate(httptest.NewRequest("GET", "http://order.example.com/api/other", nil), "198.51.100.1", now, true) != nil {
 		t.Error("/api/other was limited")
 	}
 }

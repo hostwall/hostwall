@@ -102,6 +102,10 @@ function siteOptions(st) {
   if (st.log_requests === false) opts.push(h('span', { class: 'site-opt' }, 'Request log off'));
   if (st.compress === false) opts.push(h('span', { class: 'site-opt' }, 'Compression off'));
   if (st.flood_until) opts.push(h('span', { class: 'site-opt site-opt-alert' }, icon('zap', { size: 12 }), 'Flood: checking every visitor'));
+  const bt = st.bots || {};
+  if (bt.ai_crawlers === 'block') opts.push(h('span', { class: 'site-opt' }, 'Blocks AI crawlers'));
+  if (bt.seo_tools === 'block') opts.push(h('span', { class: 'site-opt' }, 'Blocks SEO crawlers'));
+  if (bt.fake_bots === 'allow') opts.push(h('span', { class: 'site-opt' }, 'Lets fake bots in'));
   if (st.challenge === 'all') opts.push(h('span', { class: 'site-opt' }, 'Checks every visitor'));
   if (st.flood_threshold) opts.push(h('span', { class: 'site-opt' }, `Flood protection over ${num(st.flood_threshold)}/s`));
   if (st.rate_limit) opts.push(h('span', { class: 'site-opt' }, `Rate limit ${num(st.rate_limit)}/min`));
@@ -184,7 +188,7 @@ function siteBody(st, overrides = {}) {
     paranoia: st.paranoia || 1, fail: st.fail || 'open', tls: st.tls || 'auto', headers: st.headers || 'basic',
     // Always sent, so changing one setting keeps the others (and their overrides).
     compress: st.compress !== false, skip_paths: st.skip_paths || [], inspect_static: !!st.inspect_static, log_requests: st.log_requests !== false,
-    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
+    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block', ...(st.bots || {}) }, host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
     max_body: st.max_body || '', load_balance: st.load_balance || 'round_robin', request_headers: st.request_headers || [], response_headers: st.response_headers || [],
     ...overrides,
   };
@@ -281,7 +285,7 @@ export const siteHref = (domain) => `#/sites/${encodeURIComponent(domain)}`;
 const NEW_SITE = {
   domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, fail: 'open', tls: 'auto', headers: 'basic',
   compress: true, skip_paths: [], inspect_static: false, log_requests: true,
-  rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
+  rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block' }, host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
 };
 
 /**
@@ -405,6 +409,10 @@ export async function renderSiteEditor(main, ctx, arg) {
   hostSel.addEventListener('change', syncProxy);
   const rate = presetSelect([[0, 'Off'], [60, '60 a minute (1 a second)'], [120, '120 a minute'], [300, '300 a minute'], [600, '600 a minute (10 a second)'], [1200, '1,200 a minute'], [3000, '3,000 a minute']], v.rate_limit);
   const pathLimits = pathLimitsEditor(v.rate_limits);
+  const aiBots = select('ai_crawlers', [['allow', 'Allow'], ['block', 'Block']], v.bots.ai_crawlers);
+  const seoBots = select('seo_tools', [['allow', 'Allow'], ['block', 'Block']], v.bots.seo_tools);
+  const fakeBots = switchRow(v.bots.fake_bots !== 'allow', 'Block fake search engine bots',
+    'Requests that claim to be Googlebot, Bingbot or another search engine but don\u2019t come from it. Real crawlers are checked by their address and always get in.');
   const flood = presetSelect([[0, 'Off'], [100, 'Over 100 requests a second'], [300, 'Over 300 requests a second'], [1000, 'Over 1,000 requests a second'], [3000, 'Over 3,000 requests a second'], [10000, 'Over 10,000 requests a second']], v.flood_threshold);
   const checkAll = switchRow(v.challenge === 'all', 'Check every visitor',
     h('span', null, 'Visitors get a short browser check before they reach the site, then aren\u2019t asked again for a while. Use it during an attack or for a site that bots hammer. Paths to skip and always-allowed addresses aren\u2019t checked. ',
@@ -437,7 +445,7 @@ export async function renderSiteEditor(main, ctx, arg) {
         paranoia: Number(paranoia.value), fail: fail.value, tls: tls.value, headers: headers.value,
         compress: compress.input.checked, inspect_static: inspectStatic.input.checked, log_requests: logReq.input.checked,
         skip_paths: skipPaths.value.split('\n').map((x) => x.trim()).filter(Boolean),
-        rate_limit: Number(rate.value), rate_limits: pathLimits.value(), challenge: checkAll.input.checked ? 'all' : 'off', flood_threshold: Number(flood.value), timeout: Number(timeout.value), max_body: maxBody.value,
+        rate_limit: Number(rate.value), rate_limits: pathLimits.value(), challenge: checkAll.input.checked ? 'all' : 'off', flood_threshold: Number(flood.value), bots: { ai_crawlers: aiBots.value, seo_tools: seoBots.value, fake_bots: fakeBots.input.checked ? 'block' : 'allow' }, timeout: Number(timeout.value), max_body: maxBody.value,
         load_balance: lb.value, tls_skip_verify: !verify.input.checked,
         host_header: hostSel.value === 'visitor' ? '' : hostSel.value === 'upstream' ? 'upstream' : hostCustom.value.trim(),
         request_headers: reqHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
@@ -487,7 +495,12 @@ export async function renderSiteEditor(main, ctx, arg) {
     h('div', { class: 'field' }, h('span', { class: 'label' }, 'Stricter limits for paths (optional)'), pathLimits.el,
       h('div', { class: 'hint' }, 'For pages that attract brute force, like /login or /wp-login.php. A path covers everything below it; the most specific path wins. Counted per IP address, separately from the site limit.')),
     field('Flood protection', flood, 'When the whole site gets more requests a second than this, every new visitor is checked for 10 minutes, and longer while the flood lasts. Visitors who already passed aren\u2019t affected. Choose a number well above your busiest real traffic.'),
-    h('div', { class: 'option-list' }, checkAll.el)),
+    h('div', { class: 'option-list' }, checkAll.el),
+    h('div', { class: 'form-row' },
+      field('AI crawlers', aiBots, 'GPTBot, ClaudeBot, PerplexityBot, Common Crawl, Bytespider and others that collect pages for AI.'),
+      field('SEO crawlers', seoBots, 'AhrefsBot, SemrushBot, Majestic and other SEO tools.')),
+    h('div', { class: 'option-list' }, fakeBots.el),
+    h('p', { class: 'muted small' }, 'Verified search engines skip visitor checks and the site\u2019s rate limit, so your pages stay in search results.')),
   section(4, 'Reverse proxy', 'How requests reach your app and how answers come back.',
     h('div', { class: 'form-row' },
       field('App response timeout', timeout, lockHint('timeout', 'How long to wait for your app to start answering. Visitors get "Website unavailable" after that.')),

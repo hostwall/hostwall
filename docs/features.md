@@ -26,7 +26,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | HTTP flood (layer 7 DDoS) protection | ✅ | 💰 | ? | ✅ | Phase 2 |
 | "I'm under attack" switch | ? | ➖ | ➖ | ➖ | Phase 2 |
 | Bot challenge | ✅ | ✅ | 💰 | ➖ | Proof-of-work (built in), Turnstile, hCaptcha; per site or access rule |
-| Verified good bots and AI-crawler control | partial | partial | ✅ | partial | Phase 2 |
+| Verified good bots and AI-crawler control | partial | partial | ✅ | partial | DNS-verified search engines, fake-bot blocking, AI and SEO crawler controls |
 | Fake-bot detection by IP | ? | ✅ rDNS | ? | ✅ | Phase 2 from published bot IP ranges |
 | IP / country / ASN / rDNS / user-agent / URL lists, greylist | ✅ | ✅ | ✅ | ✅ | IP, CIDR and country lists now; the rest Phase 2 |
 | Threat-intelligence IP feeds | ✅ (better in Pro) | ✅ | ? | ✅ | Phase 2: cloud-ip-ranges, DNS blocklists, CrowdSec lists |

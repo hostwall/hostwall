@@ -174,9 +174,10 @@ type rateHit struct {
 	first bool // the first request over the limit in this window
 }
 
-// checkRate counts the request against the site-wide limit and the most
-// specific path limit that matches, and reports the limit it went over.
-func (s *Site) checkRate(r *http.Request, ip string, now time.Time) *rateHit {
+// checkRate counts the request against the most specific path limit that
+// matches and, if siteWide, the site-wide limit, and reports the limit it
+// went over.
+func (s *Site) checkRate(r *http.Request, ip string, now time.Time, siteWide bool) *rateHit {
 	var hit *rateHit
 	if len(s.pathLimits) > 0 {
 		p := path.Clean("/" + r.URL.Path)
@@ -190,7 +191,7 @@ func (s *Site) checkRate(r *http.Request, ip string, now time.Time) *rateHit {
 			break
 		}
 	}
-	if s.limiter != nil {
+	if s.limiter != nil && siteWide {
 		if n := s.limiter.hit(ip, now); n > s.limiter.limit && hit == nil {
 			hit = &rateHit{l: s.limiter, per: "minute", first: n == s.limiter.limit+1}
 		}

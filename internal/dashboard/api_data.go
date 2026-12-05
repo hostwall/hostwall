@@ -214,6 +214,7 @@ type siteInput struct {
 	RateLimits     []config.RateLimitRule `json:"rate_limits"`
 	Challenge      string                 `json:"challenge"`
 	FloodThreshold int                    `json:"flood_threshold"`
+	Bots           config.SiteBots        `json:"bots"`
 
 	HostHeader      string   `json:"host_header"`
 	TLSSkipVerify   bool     `json:"tls_skip_verify"`
@@ -243,7 +244,7 @@ func (in siteInput) site() config.Site {
 	}
 	return config.Site{Domain: in.Domain, Aliases: aliases, Upstream: ups, Mode: in.Mode, Paranoia: in.Paranoia,
 		Fail: in.Fail, TLS: in.TLS, Headers: in.Headers, Compress: in.Compress, SkipPaths: skip,
-		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit, RateLimits: in.RateLimits, Challenge: in.Challenge, FloodThreshold: in.FloodThreshold,
+		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit, RateLimits: in.RateLimits, Challenge: in.Challenge, FloodThreshold: in.FloodThreshold, Bots: in.Bots,
 		HostHeader: in.HostHeader, TLSSkipVerify: in.TLSSkipVerify, Timeout: in.Timeout, MaxBody: in.MaxBody,
 		LoadBalance: in.LoadBalance, RequestHeaders: in.RequestHeaders, ResponseHeaders: in.ResponseHeaders,
 		Source: config.SourceDashboard}

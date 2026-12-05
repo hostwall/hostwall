@@ -144,6 +144,47 @@ func (c Challenge) Validate() error {
 	return nil
 }
 
+// Bot actions.
+const (
+	BotAllow = "allow"
+	BotBlock = "block"
+)
+
+// SiteBots controls well-known crawlers on a site.
+type SiteBots struct {
+	// AICrawlers is "allow" (default) or "block" for AI crawlers and
+	// assistants such as GPTBot, ClaudeBot and PerplexityBot.
+	AICrawlers string `yaml:"ai_crawlers,omitempty" json:"ai_crawlers"`
+	// SEOTools is "allow" (default) or "block" for SEO crawlers such as
+	// AhrefsBot and SemrushBot.
+	SEOTools string `yaml:"seo_tools,omitempty" json:"seo_tools"`
+	// FakeBots is "block" (default) or "allow" for requests that claim to
+	// be a search engine but don't come from it.
+	FakeBots string `yaml:"fake_bots,omitempty" json:"fake_bots"`
+}
+
+func (b *SiteBots) normalize() {
+	b.AICrawlers, b.SEOTools, b.FakeBots = lower(b.AICrawlers), lower(b.SEOTools), lower(b.FakeBots)
+	if b.AICrawlers == "" {
+		b.AICrawlers = BotAllow
+	}
+	if b.SEOTools == "" {
+		b.SEOTools = BotAllow
+	}
+	if b.FakeBots == "" {
+		b.FakeBots = BotBlock
+	}
+}
+
+func (b SiteBots) validate() error {
+	for name, v := range map[string]string{"ai_crawlers": b.AICrawlers, "seo_tools": b.SEOTools, "fake_bots": b.FakeBots} {
+		if v != "" && v != BotAllow && v != BotBlock {
+			return fmt.Errorf("bots.%s must be allow or block, not %q", name, v)
+		}
+	}
+	return nil
+}
+
 // Site challenge settings.
 const (
 	ChallengeOff = "off" // only access rules can ask for a check
@@ -192,6 +233,8 @@ type Site struct {
 	// requests than this in one second, it checks every visitor for a while.
 	// 0 is off.
 	FloodThreshold int `yaml:"flood_threshold,omitempty" json:"flood_threshold"`
+	// Bots says what to do with AI crawlers, SEO crawlers and fake bots.
+	Bots SiteBots `yaml:"bots,omitempty" json:"bots"`
 
 	// Reverse proxy settings.
 
@@ -465,6 +508,7 @@ func (c *Config) Normalize(s *Site) {
 	s.MaxBody = strings.TrimSpace(s.MaxBody)
 	s.LoadBalance = lower(s.LoadBalance)
 	s.RateLimits = cleanRateLimits(s.RateLimits)
+	s.Bots.normalize()
 	if s.Challenge = lower(s.Challenge); s.Challenge == "" {
 		s.Challenge = ChallengeOff
 	}
@@ -784,6 +828,9 @@ func validateProxyFields(s *Site) error {
 	}
 	if len(s.RateLimits) > 20 {
 		return errors.New("rate_limits can have at most 20 rules")
+	}
+	if err := s.Bots.validate(); err != nil {
+		return err
 	}
 	if s.FloodThreshold != 0 && (s.FloodThreshold < 10 || s.FloodThreshold > 10000000) {
 		return fmt.Errorf("flood_threshold must be 0 (off) or 10 to 10000000 requests a second, not %d", s.FloodThreshold)

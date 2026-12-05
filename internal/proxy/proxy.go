@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/hostwall/hostwall/internal/bots"
 	"github.com/hostwall/hostwall/internal/config"
 	"github.com/hostwall/hostwall/internal/recorder"
 	"github.com/hostwall/hostwall/internal/storage"
@@ -43,6 +44,7 @@ type Site struct {
 // Table is an immutable routing table. Reloads build a new Table and swap
 // it in atomically, so in-flight requests finish on the old one.
 type Table struct {
+	bots        *bots.Verifier
 	challenge   *Challenger
 	attackUntil time.Time
 	onFlood     func(site string, threshold int)
@@ -79,13 +81,15 @@ type TableOptions struct {
 	// OnFlood is called (in its own goroutine) when a site goes over its
 	// flood threshold and starts checking every visitor.
 	OnFlood func(site string, threshold int)
+	// Bots verifies search engine crawlers; nil skips verification.
+	Bots *bots.Verifier
 }
 
 // NewTable builds a routing table from validated sites.
 func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 	t := &Table{hosts: map[string]*Site{}, engine: o.Engine, trusted: o.TrustedProxies,
 		access: compileAccess(o.AccessRules, time.Now(), o.Country), pages: o.BlockPages, challenge: o.Challenger,
-		attackUntil: o.UnderAttackUntil, onFlood: o.OnFlood}
+		attackUntil: o.UnderAttackUntil, onFlood: o.OnFlood, bots: o.Bots}
 	if o.HTTPSAddr != "off" {
 		if _, port, err := net.SplitHostPort(o.HTTPSAddr); err == nil {
 			t.httpsPort = port
@@ -266,10 +270,35 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if rule != nil && site.Config.Mode == config.ModeOff {
 		rule = nil
 	}
+	// Well-known bots: verified search engines skip the site-wide rate
+	// limit and visitor checks; fake ones, and AI or SEO crawlers the site
+	// refuses, get the block page.
+	var bot botVerdict
+	if site.Config.Mode != config.ModeOff && (rule == nil || !rule.allow) {
+		bot = t.checkBot(r, site, st.clientIP)
+		if bot.refuse != "" {
+			ev := botEvent(r, site, st, bot)
+			if site.Config.Mode == config.ModeBlock {
+				st.outcome.Blocked = true
+				if firstBotEvent(site.Config.Domain, bot.bot.Name, st.clientIP, now) {
+					ev.Action = storage.ActionBlocked
+					ev.Status = http.StatusForbidden
+					h.rec.Event(ev)
+				}
+				writePage(sw, r, blockedPage(http.StatusForbidden, st.id, t.blockPage(site.Config.Domain)))
+				return
+			}
+			st.outcome.Monitored = true
+			if firstBotEvent(site.Config.Domain, bot.bot.Name, st.clientIP, now) {
+				ev.Action = storage.ActionMonitored
+				st.event = &ev
+			}
+		}
+	}
 	// The rate limit applies to everyone but always-allowed addresses.
 	if (site.limiter != nil || len(site.pathLimits) > 0) && site.Config.Mode != config.ModeOff && (rule == nil || !rule.allow) {
 		now := time.Now()
-		if hit := site.checkRate(r, st.clientIP, now); hit != nil {
+		if hit := site.checkRate(r, st.clientIP, now, !bot.verified); hit != nil {
 			first := hit.first // one event per address per window
 			if site.Config.Mode == config.ModeBlock {
 				st.outcome.Blocked = true
@@ -318,7 +347,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if t.challenge != nil && site.Config.Mode != config.ModeOff && (rule == nil || !rule.allow) &&
 		(site.Config.Challenge == config.ChallengeAll || rule != nil && rule.challenge || t.underAttack(now) ||
-			site.flood != nil && site.flood.active(now)) && !skipped(site.Config, r) {
+			site.flood != nil && site.flood.active(now)) && !bot.verified && !skipped(site.Config, r) {
 		if !t.challenge.Cleared(r, site.Config.Domain, st.clientIP, now) {
 			st.outcome.Challenged = true
 			t.challenge.Serve(sw, r, site.Config.Domain, st.clientIP, returnPath(r), "", st.id)

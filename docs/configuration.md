@@ -242,6 +242,10 @@ sites:
     rate_limit: 600          # requests a minute per IP address; 0 = off
     challenge: "off"         # "all" checks every visitor first
     flood_threshold: 1000    # requests a second; over it, check every visitor
+    bots:
+      ai_crawlers: block     # allow (default) or block
+      seo_tools: allow       # allow (default) or block
+      fake_bots: block       # block (default) or allow
     rate_limits:             # stricter limits for some paths
       - { path: /login, requests: 10, per: minute, methods: [POST] }
       - { path: /api, requests: 50, per: second }
@@ -271,6 +275,7 @@ sites:
 | `rate_limit` | integer | `0` (off) | The most requests one IP address may make per minute, `10` to `1000000`. See [Rate limiting](#rate-limiting). |
 | `challenge` | `off`, `all` | `off` | `all` asks every visitor to pass a short browser check before they reach the site. See [Visitor checks](#visitor-checks). |
 | `flood_threshold` | integer | `0` (off) | Flood protection: when the whole site gets more requests than this in one second, every new visitor is checked for 10 minutes. `10` to `10000000`. See [Flood protection](#flood-protection). |
+| `bots` | map | see notes | What to do with well-known crawlers: `ai_crawlers` (`allow` or `block`, default `allow`), `seo_tools` (`allow` or `block`, default `allow`) and `fake_bots` (`block` or `allow`, default `block`). See [Bots](#bots). |
 | `rate_limits` | list | `[]` | Stricter limits for paths, such as a login page. Each has a `path`, `requests` (`1` to `1000000`), `per` (`second`, `minute` or `hour`, default `minute`) and optional `methods` such as `[POST]`. At most 20. See [Limits for paths](#limits-for-paths). |
 | `host_header` | `""`, `upstream` or hostname | `""` | The `Host` header sent to your app. `""` sends the visitor's host (what most apps expect). `upstream` sends the host of the upstream address, for hosted services that only answer to their own name. Any other value, such as `internal.example.com`, is sent as written. |
 | `tls_skip_verify` | bool | `false` | Accept any certificate from an `https://` upstream, for an app on your own network with a self-signed certificate. Traffic is still encrypted, but not protected against someone in the middle, so only use it on a network you trust. |
@@ -287,7 +292,7 @@ Notes:
 - Wildcard hostnames such as `*.example.com` pass validation but **don't match any requests yet**. List each hostname in `aliases` instead.
 - An `https://` upstream must have a certificate that is valid for its hostname, unless `tls_skip_verify` is on.
 - WebSockets and HTTP/2 work without any setting.
-- For sites from the config file, the dashboard can change `rate_limit`, `rate_limits`, `challenge` and `flood_threshold` (they're protection settings) but not the reverse proxy settings, which stay in the file like `upstream`.
+- For sites from the config file, the dashboard can change `rate_limit`, `rate_limits`, `challenge`, `flood_threshold` and `bots` (they're protection settings) but not the reverse proxy settings, which stay in the file like `upstream`.
 
 ### What HostWall sends to your app
 
@@ -383,6 +388,22 @@ Per-address [rate limits](#rate-limiting) still apply first, so a single address
 ### Under attack mode
 
 **I'm under attack** in the dashboard's top bar checks every new visitor of every site, for 1 hour, 6 hours, 24 hours or until you turn it off. Use it when a flood hits sites without flood protection, or when attacks keep getting through. The top bar shows that it's on and how long is left; click it to turn it off. Turning it on or off is recorded on the Activity page, and it applies to every server that shares the database.
+
+## Bots
+
+HostWall recognises well-known crawlers by their user agent: search engines (Googlebot, Bingbot, Applebot, Yandex, Baidu, DuckDuckBot and others), AI crawlers and assistants (GPTBot, ChatGPT, ClaudeBot, PerplexityBot, Common Crawl, Bytespider, Amazonbot, Meta and others), SEO crawlers (AhrefsBot, SemrushBot, Majestic, Moz and others), link previews and uptime monitors.
+
+**Verified search engines.** Anyone can put "Googlebot" in a user agent, so HostWall checks the address of crawlers whose operators document how: Google, Bing, Apple, Yandex, Baidu, Petal, Seznam and Amazon. The address's reverse DNS name must be under the operator's domain (such as `googlebot.com`) and that name must point back to the same address. Answers are cached for a day. A verified crawler:
+
+- skips [visitor checks](#visitor-checks), flood protection and under attack mode, so your pages stay in search results;
+- skips the site-wide `rate_limit`, but not limits for paths;
+- is still inspected for attacks like any other request.
+
+**Fake bots.** A request that claims to be one of those crawlers but comes from another address is a fake bot, usually a scraper or scanner hoping to be let through. With `fake_bots: block` (the default) it gets the block page and appears on the Attacks page as **Fake bot**. If DNS can't be reached, HostWall never counts a crawler as fake; it just doesn't verify it.
+
+**AI and SEO crawlers.** `ai_crawlers: block` refuses AI crawlers and assistants, and `seo_tools: block` refuses SEO crawlers. They get the block page and appear as **AI crawler blocked** or **SEO crawler blocked**. This only stops crawlers that say who they are; most do.
+
+In monitor mode these requests are only recorded. Only the first refused request from a bot and address each minute is recorded, so a busy crawler doesn't fill the Attacks page. Always-allowed addresses skip all of this.
 
 ## Modes
 

@@ -139,3 +139,28 @@ func TestChallengeSettings(t *testing.T) {
 		t.Error("bad site challenge accepted")
 	}
 }
+
+func TestSiteBots(t *testing.T) {
+	s := Site{Domain: "shop.example.com", Upstream: StringList{"localhost:3000"}, Bots: SiteBots{AICrawlers: "BLOCK"}}
+	Default().Normalize(&s)
+	if s.Bots != (SiteBots{AICrawlers: "block", SEOTools: "allow", FakeBots: "block"}) || ValidateSite(&s) != nil {
+		t.Fatalf("bots %+v", s.Bots)
+	}
+	s.Bots.SEOTools = "maybe"
+	if err := ValidateSite(&s); err == nil || !strings.Contains(err.Error(), "seo_tools") {
+		t.Errorf("bad value: %v", err)
+	}
+	base := Site{Domain: "a.example.com", Upstream: StringList{"localhost:3000"}}
+	Default().Normalize(&base)
+	want := base
+	want.Bots.AICrawlers = "block"
+	o := DiffOverride(base, want)
+	if o.Bots == nil || o.Bots.AICrawlers != "block" {
+		t.Fatalf("override %+v", o.Bots)
+	}
+	got := base
+	o.Apply(&got)
+	if got.Bots.AICrawlers != "block" || got.Bots.FakeBots != "block" {
+		t.Errorf("applied %+v", got.Bots)
+	}
+}

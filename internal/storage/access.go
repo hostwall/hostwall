@@ -25,6 +25,13 @@ const CategoryBlockedIP = "IP on block list"
 // country block rule.
 const CategoryBlockedCountry = "Country on block list"
 
+// Bot event categories.
+const (
+	CategoryFakeBot   = "Fake bot"
+	CategoryAICrawler = "AI crawler blocked"
+	CategorySEOBot    = "SEO crawler blocked"
+)
+
 // CategoryRateLimited is the event category for requests over a site's
 // per-IP rate limit.
 const CategoryRateLimited = "Rate limit exceeded"

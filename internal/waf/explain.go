@@ -101,6 +101,23 @@ func Explain(e storage.Event) Explanation {
 		}
 		return ex
 	}
+	switch e.Category {
+	case storage.CategoryFakeBot:
+		ex.Summary = fmt.Sprintf("The request said it came from %s, but the address %s doesn't belong to it.", e.Details.Bot, e.ClientIP)
+		ex.Details = []string{"Real search engine crawlers come from addresses whose reverse DNS names belong to the search engine. This one didn't, so it's someone pretending, usually a scraper or scanner hoping to be let through.", "Only the first request from the address each minute is recorded."}
+		ex.Advice = "Nothing to do: real crawlers are still let in. If you need to allow such requests, set fake bots to allow in the site's settings."
+		return ex
+	case storage.CategoryAICrawler:
+		ex.Summary = fmt.Sprintf("%s is an AI crawler, and this site blocks AI crawlers.", e.Details.Bot)
+		ex.Details = []string{"Only the first request from the address each minute is recorded."}
+		ex.Advice = "To let AI crawlers read the site, allow them in the site's settings."
+		return ex
+	case storage.CategorySEOBot:
+		ex.Summary = fmt.Sprintf("%s is an SEO crawler, and this site blocks SEO crawlers.", e.Details.Bot)
+		ex.Details = []string{"Only the first request from the address each minute is recorded."}
+		ex.Advice = "To let SEO tools crawl the site, allow them in the site's settings."
+		return ex
+	}
 	if e.Details.AccessRule != 0 || e.Category == storage.CategoryBlockedIP || e.Category == storage.CategoryBlockedCountry {
 		return explainAccess(e, ex)
 	}
