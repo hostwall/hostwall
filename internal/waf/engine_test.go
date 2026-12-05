@@ -184,3 +184,20 @@ func TestUnsafeExceptionsAreSkipped(t *testing.T) {
 		t.Fatalf("unsafe exception made it into the rules:\n%s", d)
 	}
 }
+
+func TestExplainAccessKinds(t *testing.T) {
+	for _, c := range []struct {
+		cat, kind, value, want string
+	}{
+		{storage.CategoryBlockedASN, storage.AccessKindASN, "64500", "AS64500"},
+		{storage.CategoryBlockedHost, storage.AccessKindHost, "scanner.example", "scanner.example"},
+		{storage.CategoryBlockedAgent, storage.AccessKindAgent, "sqlmap", `"sqlmap"`},
+		{storage.CategoryBlockedPath, storage.AccessKindPath, "/admin", "/admin"},
+	} {
+		ex := Explain(storage.Event{Category: c.cat, ClientIP: "192.0.2.1", Action: storage.ActionBlocked,
+			Details: storage.EventDetails{AccessRule: 3, AccessKind: c.kind, AccessValue: c.value, AccessHost: "x.scanner.example"}})
+		if !strings.Contains(ex.Summary, c.want) || len(ex.Details) == 0 || ex.Advice == "" {
+			t.Errorf("%s: %+v", c.cat, ex)
+		}
+	}
+}

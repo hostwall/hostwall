@@ -47,6 +47,11 @@ type EventDetails struct {
 	AccessRule    int64  `json:"access_rule,omitempty"`
 	AccessCountry string `json:"access_country,omitempty"`
 	AccessCIDR    string `json:"access_cidr,omitempty"`
+	// AccessKind and AccessValue describe ASN, hostname, user agent and URL
+	// rules; AccessHost is the visitor's checked hostname for hostname rules.
+	AccessKind  string `json:"access_kind,omitempty"`
+	AccessValue string `json:"access_value,omitempty"`
+	AccessHost  string `json:"access_host,omitempty"`
 	// RateLimit is the site's limit (requests a minute) for rate limit events.
 	RateLimit int `json:"rate_limit,omitempty"`
 	// RatePath and RatePer describe a path rate limit ("" for the site-wide one).

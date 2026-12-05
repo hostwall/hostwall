@@ -102,3 +102,25 @@ func TestVerify(t *testing.T) {
 		t.Error("plain error counted as not found")
 	}
 }
+
+func TestHostname(t *testing.T) {
+	dns := &fakeDNS{
+		ptr: map[string][]string{"192.0.2.1": {"Mail.Example.COM."}, "192.0.2.2": {"spoofed.example.com."}},
+		fwd: map[string][]string{"mail.example.com": {"192.0.2.1"}, "spoofed.example.com": {"192.0.2.99"}},
+	}
+	v := NewVerifier(dns)
+	ctx := context.Background()
+	for ip, want := range map[string]string{"192.0.2.1": "mail.example.com", "192.0.2.2": "", "192.0.2.3": ""} {
+		if got := v.Hostname(ctx, ip); got != want {
+			t.Errorf("Hostname(%s) = %q, want %q", ip, got, want)
+		}
+	}
+	n := dns.calls.Load()
+	v.Hostname(ctx, "192.0.2.1")
+	if dns.calls.Load() != n {
+		t.Error("not cached")
+	}
+	if got := NewVerifier(&fakeDNS{fail: true}).Hostname(ctx, "192.0.2.1"); got != "" {
+		t.Errorf("DNS failure gave %q", got)
+	}
+}

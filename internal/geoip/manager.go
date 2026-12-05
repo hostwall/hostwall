@@ -36,6 +36,31 @@ func DBIPURL(month string) string {
 	return "https://download.db-ip.com/free/dbip-country-lite-" + month + ".mmdb.gz"
 }
 
+// ASNFileName is the downloaded network (ASN) database inside <data_dir>/geoip.
+const ASNFileName = "dbip-asn-lite.mmdb"
+
+// ASNAttribution is the credit for DB-IP's ASN database (CC BY 4.0).
+const ASNAttribution = "IP to ASN data by DB-IP (https://db-ip.com), CC BY 4.0"
+
+// DBIPASNURL returns the download address of the DB-IP Lite ASN database
+// for a month ("2026-12").
+func DBIPASNURL(month string) string {
+	return "https://download.db-ip.com/free/dbip-asn-lite-" + month + ".mmdb.gz"
+}
+
+// kind describes one of the databases a Manager can keep.
+type kind struct {
+	file        string
+	url         func(month string) string
+	word        string // the database type must contain it, e.g. "country"
+	attribution string
+}
+
+var (
+	countryKind = kind{FileName, DBIPURL, "country", Attribution}
+	asnKind     = kind{ASNFileName, DBIPASNURL, "asn", ASNAttribution}
+)
+
 const (
 	checkEvery   = 6 * time.Hour
 	maxDownload  = 64 << 20  // compressed
@@ -61,6 +86,12 @@ type Manager struct {
 	mode string // auto, off or a file path
 	file string
 	log  *slog.Logger
+	kind kind
+	// lazy managers download only after Want is called.
+	lazy   bool
+	wanted atomic.Bool
+	ctx    context.Context
+	tickMu sync.Mutex
 
 	// URL and Client can be replaced in tests.
 	URL    func(month string) string
@@ -76,11 +107,24 @@ type Manager struct {
 
 // New creates a manager for server.geoip (auto, off or a .mmdb path).
 func New(mode, dataDir string, log *slog.Logger) *Manager {
-	m := &Manager{mode: mode, log: log, URL: DBIPURL, Client: &http.Client{Timeout: downloadTime}, Now: time.Now}
+	return newManager(countryKind, mode, dataDir, log)
+}
+
+// NewASN creates a manager for the network (ASN) database, server.asn. In
+// auto mode it downloads the database only once Want is called, so it costs
+// nothing until there's an ASN rule.
+func NewASN(mode, dataDir string, log *slog.Logger) *Manager {
+	m := newManager(asnKind, mode, dataDir, log)
+	m.lazy = true
+	return m
+}
+
+func newManager(k kind, mode, dataDir string, log *slog.Logger) *Manager {
+	m := &Manager{mode: mode, log: log, kind: k, URL: k.url, Client: &http.Client{Timeout: downloadTime}, Now: time.Now}
 	switch mode {
 	case ModeAuto:
-		m.file = filepath.Join(dataDir, "geoip", FileName)
-		m.status = Status{Mode: ModeAuto, Source: m.file, Attribution: Attribution}
+		m.file = filepath.Join(dataDir, "geoip", k.file)
+		m.status = Status{Mode: ModeAuto, Source: m.file, Attribution: k.attribution}
 	case ModeOff, "":
 		m.mode = ModeOff
 		m.status = Status{Mode: ModeOff}
@@ -97,6 +141,9 @@ func (m *Manager) Start(ctx context.Context) {
 	if m.mode == ModeOff {
 		return
 	}
+	m.mu.Lock()
+	m.ctx = ctx
+	m.mu.Unlock()
 	if err := m.load(); err != nil && !(m.mode == ModeAuto && errors.Is(err, os.ErrNotExist)) {
 		m.fail(err)
 	}
@@ -115,7 +162,22 @@ func (m *Manager) Start(ctx context.Context) {
 	}()
 }
 
+// Want asks a lazy manager to fetch its database now if it hasn't one.
+func (m *Manager) Want() {
+	if m == nil || m.wanted.Swap(true) {
+		return
+	}
+	m.mu.Lock()
+	ctx := m.ctx
+	m.mu.Unlock()
+	if ctx != nil && m.r.Load() == nil {
+		go m.tick(ctx)
+	}
+}
+
 func (m *Manager) tick(ctx context.Context) {
+	m.tickMu.Lock()
+	defer m.tickMu.Unlock()
 	if m.mode != ModeAuto {
 		// A file you manage: reload it when it changes.
 		fi, err := os.Stat(m.file)
@@ -129,7 +191,7 @@ func (m *Manager) tick(ctx context.Context) {
 		}
 		return
 	}
-	if !m.outdated() {
+	if (m.lazy && !m.wanted.Load()) || !m.outdated() {
 		return
 	}
 	if err := m.Update(ctx); err != nil {
@@ -171,8 +233,8 @@ func (m *Manager) Update(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("downloaded file: %w", err)
 		}
-		if !strings.Contains(strings.ToLower(r.meta.DatabaseType), "country") {
-			return fmt.Errorf("downloaded file is a %q database, not a country one", r.meta.DatabaseType)
+		if !strings.Contains(strings.ToLower(r.meta.DatabaseType), m.kind.word) {
+			return fmt.Errorf("downloaded file is a %q database, not a %s one", r.meta.DatabaseType, m.kind.word)
 		}
 		if old := m.r.Load(); old != nil && !r.meta.BuildTime.After(old.meta.BuildTime) {
 			m.checked(nil)
@@ -315,6 +377,14 @@ func (m *Manager) CountryAddr(ip netip.Addr) string {
 		return ""
 	}
 	return m.r.Load().Country(ip)
+}
+
+// ASN returns the network number and its organisation for ip, or 0.
+func (m *Manager) ASN(ip netip.Addr) (uint32, string) {
+	if m == nil {
+		return 0, ""
+	}
+	return m.r.Load().ASN(ip)
 }
 
 // Name returns the English name of a country code, or the code itself.

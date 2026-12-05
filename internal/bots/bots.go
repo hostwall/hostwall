@@ -156,6 +156,7 @@ type Verifier struct {
 
 type entry struct {
 	r       Result
+	host    string // for Hostname: the checked name, or ""
 	expires time.Time
 }
 
@@ -176,12 +177,29 @@ func (v *Verifier) Verify(ctx context.Context, b *Bot, ip string) Result {
 	if !b.Verifiable() {
 		return Unknown
 	}
-	key := b.Domains[0] + "|" + ip
+	return v.cached(ctx, b.Domains[0]+"|"+ip, func(ctx context.Context) entry {
+		return entry{r: v.lookup(ctx, b, ip)}
+	}).r
+}
+
+// Hostname returns ip's reverse DNS name if that name also points back to
+// ip, lower case without the final dot, or "" if there's none or DNS
+// didn't answer. Answers are cached like Verify's.
+func (v *Verifier) Hostname(ctx context.Context, ip string) string {
+	return v.cached(ctx, "host|"+ip, func(ctx context.Context) entry {
+		h, r := v.hostname(ctx, ip)
+		return entry{r: r, host: h}
+	}).host
+}
+
+// cached returns the cached answer for key or works it out with fn, making
+// sure only one lookup per key runs at a time.
+func (v *Verifier) cached(ctx context.Context, key string, fn func(context.Context) entry) entry {
 	for {
 		v.mu.Lock()
 		if e, ok := v.cache[key]; ok && time.Now().Before(e.expires) {
 			v.mu.Unlock()
-			return e.r
+			return e
 		}
 		if wait, ok := v.inflight[key]; ok {
 			v.mu.Unlock()
@@ -189,36 +207,71 @@ func (v *Verifier) Verify(ctx context.Context, b *Bot, ip string) Result {
 			case <-wait:
 				continue
 			case <-ctx.Done():
-				return Unknown
+				return entry{r: Unknown}
 			}
 		}
 		done := make(chan struct{})
 		v.inflight[key] = done
 		v.mu.Unlock()
 
-		r := Unknown
+		e := entry{r: Unknown}
 		select {
 		case v.sem <- struct{}{}:
-			r = v.lookup(ctx, b, ip)
+			e = fn(ctx)
 			<-v.sem
 		default: // too many lookups at once: don't hold the request up
 		}
 		ttl := 24 * time.Hour
-		if r == Unknown {
+		if e.r == Unknown {
 			ttl = time.Hour
 		}
+		e.expires = time.Now().Add(ttl)
 		v.mu.Lock()
 		if len(v.cache) >= maxCache {
 			v.cache = map[string]entry{}
 		}
-		if r != Unknown || ctx.Err() == nil {
-			v.cache[key] = entry{r, time.Now().Add(ttl)}
+		if e.r != Unknown || ctx.Err() == nil {
+			v.cache[key] = e
 		}
 		delete(v.inflight, key)
 		close(done)
 		v.mu.Unlock()
-		return r
+		return e
 	}
+}
+
+// hostname does Hostname's lookup. The Result is Verified with a name,
+// Fake when there's no confirmed name and Unknown when DNS failed.
+func (v *Verifier) hostname(ctx context.Context, ip string) (string, Result) {
+	ctx, cancel := context.WithTimeout(ctx, v.timeout)
+	defer cancel()
+	names, err := v.res.LookupAddr(ctx, ip)
+	if err != nil {
+		if notFound(err) {
+			return "", Fake
+		}
+		return "", Unknown
+	}
+	want := net.ParseIP(ip)
+	for _, n := range names {
+		n = strings.ToLower(strings.TrimSuffix(n, "."))
+		if n == "" {
+			continue
+		}
+		addrs, err := v.res.LookupIPAddr(ctx, n)
+		if err != nil {
+			if notFound(err) {
+				continue
+			}
+			return "", Unknown
+		}
+		for _, a := range addrs {
+			if a.IP.Equal(want) {
+				return n, Verified
+			}
+		}
+	}
+	return "", Fake
 }
 
 func (v *Verifier) lookup(ctx context.Context, b *Bot, ip string) Result {

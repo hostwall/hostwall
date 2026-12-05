@@ -37,7 +37,8 @@ type Reader struct {
 	treeSize  int
 	ipv4Start int // node for ::/96, where IPv4 addresses live in an IPv6 tree
 
-	cache sync.Map // data offset -> country code
+	cache    sync.Map // data offset -> country code
+	asnCache sync.Map // data offset -> asnInfo
 }
 
 var metaMarker = []byte("\xAB\xCD\xEFMaxMind.com")
@@ -180,6 +181,39 @@ func (r *Reader) Country(ip netip.Addr) string {
 	}
 	r.cache.Store(off, code)
 	return code
+}
+
+type asnInfo struct {
+	n   uint32
+	org string
+}
+
+// ASN returns the autonomous system number and organisation for ip, from an
+// ASN database (DB-IP ASN Lite or GeoLite2 ASN), or 0.
+func (r *Reader) ASN(ip netip.Addr) (uint32, string) {
+	if r == nil || !ip.IsValid() {
+		return 0, ""
+	}
+	off, err := r.find(ip.Unmap())
+	if err != nil || off < 0 {
+		return 0, ""
+	}
+	if v, ok := r.asnCache.Load(off); ok {
+		a := v.(asnInfo)
+		return a.n, a.org
+	}
+	d := decoder{buf: r.data}
+	var a asnInfo
+	if at, ok := d.walk(off, "autonomous_system_number"); ok {
+		if v, _, err := d.decode(at, 0); err == nil {
+			if f, ok := v.(float64); ok && f > 0 && f <= math.MaxUint32 {
+				a.n = uint32(f)
+			}
+		}
+	}
+	a.org, _ = d.path(off, "autonomous_system_organization")
+	r.asnCache.Store(off, a)
+	return a.n, a.org
 }
 
 // ---------- data section decoder ----------
@@ -414,37 +448,46 @@ func (d *decoder) str(off int) (string, bool) {
 
 // path walks nested maps from off by key and returns the string at the end.
 func (d *decoder) path(off int, keys ...string) (string, bool) {
+	off, ok := d.walk(off, keys...)
+	if !ok {
+		return "", false
+	}
+	return d.str(off)
+}
+
+// walk follows nested maps from off by key and returns the value's offset.
+func (d *decoder) walk(off int, keys ...string) (int, bool) {
 	for _, key := range keys {
 		var err error
 		if off, err = d.resolve(off); err != nil {
-			return "", false
+			return 0, false
 		}
 		typ, size, next, err := d.ctrl(off)
 		if err != nil || typ != tMap {
-			return "", false
+			return 0, false
 		}
 		found := false
 		for i := 0; i < size; i++ {
 			k, ok := d.str(next)
 			if !ok {
-				return "", false
+				return 0, false
 			}
 			if next, err = d.skip(next, 0); err != nil {
-				return "", false
+				return 0, false
 			}
 			if k == key {
 				off, found = next, true
 				break
 			}
 			if next, err = d.skip(next, 0); err != nil {
-				return "", false
+				return 0, false
 			}
 		}
 		if !found {
-			return "", false
+			return 0, false
 		}
 	}
-	return d.str(off)
+	return off, true
 }
 
 func str(v any) string { s, _ := v.(string); return s }

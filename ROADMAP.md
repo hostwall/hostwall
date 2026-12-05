@@ -71,7 +71,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 - [x] Rate limits per site, path and IP; HTTP flood (layer 7 DDoS) protection; "I'm under attack" switch
 - [x] Proof-of-work challenge; Turnstile and hCaptcha options; cookie/JS challenge *Per site (check every visitor) and per access rule (addresses, ranges, countries).*
 - [x] Verified good bots and AI-crawler controls; fake-bot detection by IP *Verified by reverse and forward DNS; bot lists are HostWall's own.*
-- [ ] IP, country, ASN, reverse-DNS, user-agent and URL allow / block / greylist *IP and CIDR allow / block lists per site, with expiry, and country blocking (own MMDB reader, DB-IP Lite) are done.*
+- [x] IP, country, ASN, reverse-DNS, user-agent and URL allow / block / greylist *Greylist is "Check visitors". Own MMDB reader for DB-IP Lite country and ASN databases.*
 - [ ] Threat feeds: cloud-ip-ranges, DNS blocklists, CrowdSec blocklist import
 - [ ] Automatic ban for bad behaviour (many 4xx, scanners)
 - [ ] Password gate (basic auth) per site or path

@@ -17,6 +17,17 @@ const (
 	AccessChallenge = "challenge"
 )
 
+// What an access rule matches. IP and country rules keep their target in
+// CIDR and Country; the other kinds keep it in Value.
+const (
+	AccessKindIP      = "ip"
+	AccessKindCountry = "country"
+	AccessKindASN     = "asn"  // Value: the network's number, e.g. "13335"
+	AccessKindHost    = "host" // Value: a domain; the address's checked reverse DNS name is under it
+	AccessKindAgent   = "ua"   // Value: text the user agent contains, any case
+	AccessKindPath    = "path" // Value: a path; covers everything below it
+)
+
 // CategoryBlockedIP is the event category for requests refused by a block
 // rule on the Access page.
 const CategoryBlockedIP = "IP on block list"
@@ -24,6 +35,14 @@ const CategoryBlockedIP = "IP on block list"
 // CategoryBlockedCountry is the event category for requests refused by a
 // country block rule.
 const CategoryBlockedCountry = "Country on block list"
+
+// Event categories for the other kinds of block rule.
+const (
+	CategoryBlockedASN   = "Network on block list"
+	CategoryBlockedHost  = "Hostname on block list"
+	CategoryBlockedAgent = "User agent on block list"
+	CategoryBlockedPath  = "URL on block list"
+)
 
 // Bot event categories.
 const (
@@ -36,14 +55,16 @@ const (
 // per-IP rate limit.
 const CategoryRateLimited = "Rate limit exceeded"
 
-// AccessRule blocks or always allows an IP address or range, or blocks a
-// country (Country set, CIDR empty), for one site or for all sites
-// (Site == "").
+// AccessRule blocks, checks or always allows requests, for one site or for
+// all sites (Site == ""). Kind says what it matches: an IP address or range
+// (CIDR), a country (Country) or, for the other kinds, Value.
 type AccessRule struct {
 	ID        int64      `json:"id"`
 	Site      string     `json:"site"`
 	CIDR      string     `json:"cidr"`    // normalised prefix, e.g. "203.0.113.7/32"
 	Country   string     `json:"country"` // ISO code for a country rule, e.g. "DE"
+	Kind      string     `json:"kind"`
+	Value     string     `json:"value"`
 	Action    string     `json:"action"`
 	Note      string     `json:"note"`
 	CreatedBy string     `json:"created_by"`
@@ -58,8 +79,7 @@ func (a AccessRule) Expired(now time.Time) bool {
 
 // AccessRules returns all access rules, newest first.
 func (d *DB) AccessRules(ctx context.Context) ([]AccessRule, error) {
-	rows, err := d.sql.QueryContext(ctx, `SELECT id, site, cidr, country, action, note, created_by, created_at, expires_at
-		FROM access_rules ORDER BY id DESC`)
+	rows, err := d.sql.QueryContext(ctx, "SELECT "+accessCols+" FROM access_rules ORDER BY id DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -75,11 +95,19 @@ func (d *DB) AccessRules(ctx context.Context) ([]AccessRule, error) {
 	return out, rows.Err()
 }
 
+const accessCols = `id, site, cidr, country, kind, value, action, note, created_by, created_at, expires_at`
+
 func scanAccessRule(r scanner) (AccessRule, error) {
 	var a AccessRule
 	var created, expires int64
-	if err := r.Scan(&a.ID, &a.Site, &a.CIDR, &a.Country, &a.Action, &a.Note, &a.CreatedBy, &created, &expires); err != nil {
+	if err := r.Scan(&a.ID, &a.Site, &a.CIDR, &a.Country, &a.Kind, &a.Value, &a.Action, &a.Note, &a.CreatedBy, &created, &expires); err != nil {
 		return a, err
+	}
+	if a.Kind == "" { // IP and country rules don't store their kind
+		a.Kind = AccessKindIP
+		if a.Country != "" {
+			a.Kind = AccessKindCountry
+		}
 	}
 	a.CreatedAt = time.Unix(created, 0)
 	if expires > 0 {
@@ -89,16 +117,22 @@ func scanAccessRule(r scanner) (AccessRule, error) {
 	return a, nil
 }
 
-// SaveAccessRule adds a rule. A rule for the same site and range is
+// SaveAccessRule adds a rule. A rule for the same site and target is
 // replaced, so adding an address twice updates it instead of duplicating it.
 func (d *DB) SaveAccessRule(ctx context.Context, a AccessRule) (int64, error) {
+	kind, value := a.Kind, a.Value
+	if kind == AccessKindIP || kind == AccessKindCountry || kind == "" {
+		kind, value = "", ""
+	} else {
+		a.CIDR, a.Country = "", ""
+	}
 	var expires int64
 	if a.ExpiresAt != nil {
 		expires = a.ExpiresAt.Unix()
 	}
 	now := time.Now().Unix()
 	var id int64
-	err := d.sql.QueryRowContext(ctx, `SELECT id FROM access_rules WHERE site = ? AND cidr = ? AND country = ?`, a.Site, a.CIDR, a.Country).Scan(&id)
+	err := d.sql.QueryRowContext(ctx, `SELECT id FROM access_rules WHERE site = ? AND cidr = ? AND country = ? AND kind = ? AND value = ?`, a.Site, a.CIDR, a.Country, kind, value).Scan(&id)
 	switch {
 	case err == nil:
 		_, err = d.sql.ExecContext(ctx, `UPDATE access_rules SET action = ?, note = ?, created_by = ?, created_at = ?, expires_at = ? WHERE id = ?`,
@@ -107,8 +141,8 @@ func (d *DB) SaveAccessRule(ctx context.Context, a AccessRule) (int64, error) {
 	case !errors.Is(err, sql.ErrNoRows):
 		return 0, err
 	}
-	res, err := d.sql.ExecContext(ctx, `INSERT INTO access_rules(site, cidr, country, action, note, created_by, created_at, expires_at)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?)`, a.Site, a.CIDR, a.Country, a.Action, a.Note, a.CreatedBy, now, expires)
+	res, err := d.sql.ExecContext(ctx, `INSERT INTO access_rules(site, cidr, country, kind, value, action, note, created_by, created_at, expires_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, a.Site, a.CIDR, a.Country, kind, value, a.Action, a.Note, a.CreatedBy, now, expires)
 	if err != nil {
 		return 0, err
 	}
@@ -117,8 +151,7 @@ func (d *DB) SaveAccessRule(ctx context.Context, a AccessRule) (int64, error) {
 
 // AccessRule returns one rule.
 func (d *DB) AccessRule(ctx context.Context, id int64) (AccessRule, error) {
-	a, err := scanAccessRule(d.sql.QueryRowContext(ctx, `SELECT id, site, cidr, country, action, note, created_by, created_at, expires_at
-		FROM access_rules WHERE id = ?`, id))
+	a, err := scanAccessRule(d.sql.QueryRowContext(ctx, "SELECT "+accessCols+" FROM access_rules WHERE id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, ErrNotFound
 	}

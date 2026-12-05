@@ -46,6 +46,7 @@ type Server struct {
 	db        *storage.DB
 	rec       *recorder.Recorder
 	geo       *geoip.Manager
+	asn       *geoip.Manager
 	certs     *tlsmgr.Manager
 	handler   *proxy.Handler
 	transport *http.Transport
@@ -98,6 +99,8 @@ func Run(ctx context.Context, o Options) error {
 	s.cfgVersion, _ = db.ConfigVersion(ctx)
 	s.geo = geoip.New(cfg.Server.GeoIP, cfg.Server.DataDir, log)
 	s.geo.Start(ctx)
+	s.asn = geoip.NewASN(cfg.Server.ASN, cfg.Server.DataDir, log)
+	s.asn.Start(ctx)
 	s.rec = recorder.New(db, log)
 	if cfg.Server.GeoIP != geoip.ModeOff {
 		s.rec.Country = s.geo.Country
@@ -205,7 +208,7 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	table, err := proxy.NewTable(sites, proxy.TableOptions{
 		Engine: engine, TrustedProxies: trusted, HTTPSAddr: cfg.Server.HTTPS,
 		Transport: s.transport, Recorder: s.rec, Log: s.log,
-		AccessRules: access, BlockPages: pages, Country: s.countryLookup(), Challenger: challenger,
+		AccessRules: access, BlockPages: pages, Lookups: s.lookups(access), Challenger: challenger,
 		UnderAttackUntil: attackUntil, OnFlood: s.floodStarted, Bots: s.botVerifier(),
 	})
 	if err != nil {
@@ -276,13 +279,26 @@ func (s *Server) floodStarted(site string, threshold int) {
 		Details: fmt.Sprintf("more than %d requests a second: checking every visitor for %d minutes", threshold, int(proxy.FloodHold.Minutes()))})
 }
 
-// countryLookup returns the country lookup for country access rules, or
-// nil when geolocation is off.
-func (s *Server) countryLookup() func(netip.Addr) string {
-	if s.geo == nil || s.geo.Status().Mode == geoip.ModeOff {
-		return nil
+// lookups returns the country, network and hostname lookups for access
+// rules. A lookup that's turned off is nil. The network database is
+// fetched the first time there's a network rule.
+func (s *Server) lookups(rules []storage.AccessRule) proxy.Lookups {
+	var l proxy.Lookups
+	if s.geo != nil && s.geo.Status().Mode != geoip.ModeOff {
+		l.Country = s.geo.CountryAddr
 	}
-	return s.geo.CountryAddr
+	if s.asn != nil && s.asn.Status().Mode != geoip.ModeOff {
+		asn := s.asn
+		l.ASN = func(a netip.Addr) uint32 { n, _ := asn.ASN(a); return n }
+		for _, r := range rules {
+			if r.Kind == storage.AccessKindASN {
+				asn.Want()
+				break
+			}
+		}
+	}
+	l.Hostname = s.botVerifier().Hostname
+	return l
 }
 
 // requestLogSettings returns whether the request log is on and how many
@@ -592,7 +608,7 @@ func (s *Server) listen(cfg *config.Config) ([]*listener, error) {
 		dash := dashboard.New(dashboard.Options{
 			DB: s.db, Backend: s, Log: s.log, Version: s.opts.Version,
 			SecureCookies: *cfg.Server.DashboardTLS, OnPasswordChanged: s.onPasswordChanged,
-			Geo: s.geo, Live: s.rec.Live,
+			Geo: s.geo, ASN: s.asn, Live: s.rec.Live,
 		})
 		var tc *tls.Config
 		if *cfg.Server.DashboardTLS {

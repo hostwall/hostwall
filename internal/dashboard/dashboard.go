@@ -64,6 +64,8 @@ type Options struct {
 	OnPasswordChanged func() // called when a user replaces their password
 	// Geo looks up countries; nil when geolocation is off.
 	Geo *geoip.Manager
+	// ASN looks up networks for ASN rules; nil or off when turned off.
+	ASN *geoip.Manager
 	// Live returns requests per second for the last minute; may be nil.
 	Live func() []recorder.LivePoint
 }

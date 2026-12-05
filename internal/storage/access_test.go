@@ -118,3 +118,37 @@ func TestBlockPages(t *testing.T) {
 		t.Fatalf("setting left after clearing: %q", v)
 	}
 }
+
+func TestAccessRuleKinds(t *testing.T) {
+	db := openTest(t)
+	ctx := context.Background()
+	ua, err := db.SaveAccessRule(ctx, AccessRule{Kind: AccessKindAgent, Value: "sqlmap", Action: AccessBlock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveAccessRule(ctx, AccessRule{Kind: AccessKindPath, Value: "/admin", Action: AccessChallenge}); err != nil {
+		t.Fatal(err)
+	}
+	// The same kind and value again updates the rule.
+	if id, err := db.SaveAccessRule(ctx, AccessRule{Kind: AccessKindAgent, Value: "sqlmap", Action: AccessChallenge}); err != nil || id != ua {
+		t.Fatalf("resave: %d %v", id, err)
+	}
+	if _, err := db.SaveAccessRule(ctx, AccessRule{CIDR: "192.0.2.1/32", Action: AccessBlock}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SaveAccessRule(ctx, AccessRule{Country: "DE", Action: AccessBlock}); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := db.AccessRules(ctx)
+	if err != nil || len(rules) != 4 {
+		t.Fatalf("rules %+v %v", rules, err)
+	}
+	kinds := map[string]AccessRule{}
+	for _, r := range rules {
+		kinds[r.Kind] = r
+	}
+	if kinds[AccessKindAgent].Value != "sqlmap" || kinds[AccessKindAgent].Action != AccessChallenge ||
+		kinds[AccessKindPath].Value != "/admin" || kinds[AccessKindIP].CIDR != "192.0.2.1/32" || kinds[AccessKindCountry].Country != "DE" {
+		t.Fatalf("kinds %+v", kinds)
+	}
+}

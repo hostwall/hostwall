@@ -65,6 +65,7 @@ server:
   body_inspect_limit: 1MB
   event_retention_days: 30
   geoip: auto
+  asn: auto
 ```
 
 | Key | Type | Default | Notes |
@@ -81,6 +82,7 @@ server:
 | `request_log` | bool | `true` | Record every request (clean or not) for the dashboard's **Requests** page. See [Request log](#request-log). Can be changed in **Settings**. |
 | `request_log_days` | integer | `3` | How long the request log is kept, `1` to `90` days. |
 | `geoip` | `auto`, `off` or path | `auto` | Where countries come from. See [Geolocation](#geolocation). Restart to apply. |
+| `asn` | `auto`, `off` or path | `auto` | Where network numbers come from, for network access rules. See [Networks (ASN)](#networks-asn). Restart to apply. |
 
 ### Dashboard access
 
@@ -123,6 +125,16 @@ HostWall shows the country of each visitor and lets you block whole countries. I
 Countries are looked up in the background when a request is recorded, so they cost nothing on the request path. The one exception is a country rule, which costs well under a microsecond per request. Private and unknown addresses have no country.
 
 The DB-IP Lite database is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The dashboard credits it on the Analytics page.
+
+### Networks (ASN)
+
+Access rules can block or check a whole network by its number (ASN), such as a hosting provider that keeps sending scans. HostWall finds an address's network in a second local database, with the same built-in reader.
+
+- `auto` (the default): nothing is downloaded until you add the first network rule. Then HostWall downloads the free [DB-IP ASN Lite](https://db-ip.com/db/lite.php) database (about 8 MB) into `<data_dir>/geoip/` and keeps it up to date like the country database. Network rules start working once it's there, usually within a minute.
+- `off`: network rules can't be created and existing ones don't apply.
+- A path to your own `.mmdb` ASN database, such as GeoLite2 ASN. HostWall reloads it when the file changes.
+
+The DB-IP ASN Lite database is also licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ### Body inspection limit
 

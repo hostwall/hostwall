@@ -28,7 +28,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | Bot challenge | ✅ | ✅ | 💰 | ➖ | Proof-of-work (built in), Turnstile, hCaptcha; per site or access rule |
 | Verified good bots and AI-crawler control | partial | partial | ✅ | partial | DNS-verified search engines, fake-bot blocking, AI and SEO crawler controls |
 | Fake-bot detection by IP | ? | ✅ rDNS | ? | ✅ | Phase 2 from published bot IP ranges |
-| IP / country / ASN / rDNS / user-agent / URL lists, greylist | ✅ | ✅ | ✅ | ✅ | IP, CIDR and country lists now; the rest Phase 2 |
+| IP / country / ASN / rDNS / user-agent / URL lists, greylist | ✅ | ✅ | ✅ | ✅ | ✅ All six, with block, check visitors (greylist) and allow |
 | Threat-intelligence IP feeds | ✅ (better in Pro) | ✅ | ? | ✅ | Phase 2: cloud-ip-ranges, DNS blocklists, CrowdSec lists |
 | Automatic ban for bad behaviour | ? | ✅ | ✅ | ✅ | Phase 2 |
 | Password gate in front of a site | ✅ | ✅ | ➖ | ➖ | Phase 2 |

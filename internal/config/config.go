@@ -65,6 +65,10 @@ type Server struct {
 	RequestLog     *bool    `yaml:"request_log" json:"request_log"`           // keep a log of every request (default true)
 	RequestLogDays int      `yaml:"request_log_days" json:"request_log_days"` // how long to keep it (default 3)
 	GeoIP          string   `yaml:"geoip" json:"geoip"`                       // "auto" (download DB-IP Lite), "off", or a .mmdb file
+	// ASN is where network (ASN) numbers come from, for ASN access rules:
+	// "auto" (download DB-IP ASN Lite once there's an ASN rule), "off", or
+	// a .mmdb file.
+	ASN string `yaml:"asn,omitempty" json:"asn"`
 }
 
 // TLS holds automatic HTTPS settings.
@@ -450,6 +454,12 @@ func (c *Config) applyDefaults() {
 	} else if strings.EqualFold(s.GeoIP, "off") {
 		s.GeoIP = "off"
 	}
+	s.ASN = strings.TrimSpace(s.ASN)
+	if s.ASN == "" || strings.EqualFold(s.ASN, "auto") {
+		s.ASN = "auto"
+	} else if strings.EqualFold(s.ASN, "off") {
+		s.ASN = "off"
+	}
 	c.Challenge.Normalize()
 	d := &c.Defaults
 	d.Mode, d.Fail, d.Headers = lower(d.Mode), lower(d.Fail), lower(d.Headers)
@@ -728,6 +738,9 @@ func (c *Config) Validate() error {
 	}
 	if g := c.Server.GeoIP; g != "auto" && g != "off" && !strings.HasSuffix(strings.ToLower(g), ".mmdb") {
 		errs = append(errs, fmt.Errorf("server.geoip must be auto, off or the path of a .mmdb file, not %q", g))
+	}
+	if a := c.Server.ASN; a != "auto" && a != "off" && !strings.HasSuffix(strings.ToLower(a), ".mmdb") {
+		errs = append(errs, fmt.Errorf("server.asn must be auto, off or the path of a .mmdb file, not %q", a))
 	}
 	if c.Server.BodyInspect < 1024 {
 		errs = append(errs, fmt.Errorf("server.body_inspect_limit must be at least 1KB"))

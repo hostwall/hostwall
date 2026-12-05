@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,11 @@ func (s *Server) handleAccess(w http.ResponseWriter, r *http.Request, _ storage.
 	for _, a := range rules {
 		out = append(out, accessView{AccessRule: a, Expired: a.Expired(now)})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rules": out, "your_ip": clientKey(r)})
+	asn := geoip.Status{Mode: geoip.ModeOff}
+	if s.o.ASN != nil {
+		asn = s.o.ASN.Status()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rules": out, "your_ip": clientKey(r), "asn": asn})
 }
 
 // ParseAccessCIDR turns an address ("203.0.113.7", "2001:db8::1") or a range
@@ -79,8 +84,12 @@ func ParseAccessCIDR(in string) (netip.Prefix, error) {
 
 func (s *Server) handleAccessCreate(w http.ResponseWriter, r *http.Request, u storage.User) {
 	var in struct {
-		IP        string `json:"ip"`
-		Country   string `json:"country"` // instead of ip: block a country
+		IP      string `json:"ip"`
+		Country string `json:"country"` // instead of ip: block a country
+		// Kind and Value, instead of ip or country: a network ("asn"),
+		// hostname ("host"), user agent ("ua") or path ("path") rule.
+		Kind      string `json:"kind"`
+		Value     string `json:"value"`
 		Site      string `json:"site"`
 		Action    string `json:"action"`
 		Note      string `json:"note"`
@@ -95,7 +104,17 @@ func (s *Server) handleAccessCreate(w http.ResponseWriter, r *http.Request, u st
 	}
 	var p netip.Prefix
 	country := strings.ToUpper(strings.TrimSpace(in.Country))
-	if country != "" {
+	kind, value := strings.TrimSpace(in.Kind), ""
+	if kind == storage.AccessKindIP || kind == storage.AccessKindCountry {
+		kind = ""
+	}
+	if kind != "" {
+		var err error
+		if value, err = s.parseAccessValue(kind, in.Value, in.Action); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	} else if country != "" {
 		switch {
 		case !geoip.Known(country):
 			writeError(w, http.StatusBadRequest, "unknown country code "+strconv.Quote(in.Country))
@@ -121,10 +140,13 @@ func (s *Server) handleAccessCreate(w http.ResponseWriter, r *http.Request, u st
 		}
 	}
 	cidr := ""
-	if country == "" {
+	if country == "" && kind == "" {
 		cidr = p.String()
 	}
-	rule := storage.AccessRule{Site: in.Site, CIDR: cidr, Country: country, Action: in.Action, Note: clip(strings.TrimSpace(in.Note), 200), CreatedBy: u.Email}
+	if kind != "" {
+		country = ""
+	}
+	rule := storage.AccessRule{Site: in.Site, CIDR: cidr, Country: country, Kind: kind, Value: value, Action: in.Action, Note: clip(strings.TrimSpace(in.Note), 200), CreatedBy: u.Email}
 	if in.ExpiresIn != 0 {
 		d := time.Duration(in.ExpiresIn) * time.Second
 		if in.ExpiresIn < 60 || d > maxAccessExpiry {
@@ -146,7 +168,15 @@ func (s *Server) handleAccessCreate(w http.ResponseWriter, r *http.Request, u st
 	s.audit(r, u.Email, "access.create", accessTarget(rule), accessText(rule))
 	you, _ := netip.ParseAddr(clientKey(r))
 	includesYou := you.IsValid() && p.IsValid() && p.Contains(you.Unmap())
-	if country != "" {
+	switch {
+	case kind == storage.AccessKindAgent:
+		includesYou = strings.Contains(strings.ToLower(r.UserAgent()), value)
+	case kind == storage.AccessKindASN && s.o.ASN != nil:
+		n, _ := s.o.ASN.ASN(you.Unmap())
+		includesYou = n != 0 && strconv.FormatUint(uint64(n), 10) == value
+	case kind != "":
+		includesYou = false
+	case country != "":
 		includesYou = s.o.Geo.CountryAddr(you) == country
 	}
 	s.reloadAndRespond(w, r.Context(), map[string]any{"rule": rule, "includes_you": includesYou})
@@ -173,14 +203,90 @@ func (s *Server) handleAccessDelete(w http.ResponseWriter, r *http.Request, u st
 	s.reloadAndRespond(w, r.Context(), map[string]any{})
 }
 
-// accessText describes a rule, e.g. "block on all sites until 5 Dec 14:00 UTC (scanner)".
+// parseAccessValue checks and normalises the target of a network,
+// hostname, user agent or path rule.
+func (s *Server) parseAccessValue(kind, in, action string) (string, error) {
+	v := strings.TrimSpace(in)
+	if action == storage.AccessAllow && kind != storage.AccessKindHost {
+		return "", errors.New("only addresses and hostnames can be always allowed; anyone can send any user agent or ask for any path")
+	}
+	switch kind {
+	case storage.AccessKindASN:
+		n, err := strconv.ParseUint(strings.TrimPrefix(strings.ToUpper(v), "AS"), 10, 32)
+		if err != nil || n == 0 {
+			return "", fmt.Errorf("%q isn't a network number; use a form like AS64500", in)
+		}
+		if s.o.ASN == nil || s.o.ASN.Status().Mode == geoip.ModeOff {
+			return "", errors.New("network rules need the network database; set server.asn to auto or a .mmdb file")
+		}
+		return strconv.FormatUint(n, 10), nil
+	case storage.AccessKindHost:
+		v = strings.TrimPrefix(strings.ToLower(strings.TrimSuffix(v, ".")), "*.")
+		if !validDomain(v) {
+			return "", fmt.Errorf("%q isn't a domain; use a form like crawl.example.com", in)
+		}
+		return v, nil
+	case storage.AccessKindAgent:
+		v = strings.ToLower(v)
+		switch {
+		case len(v) < 3:
+			return "", errors.New("enter at least 3 characters of the user agent, so the rule doesn't catch everyone")
+		case len(v) > 200:
+			return "", errors.New("keep the user agent text under 200 characters")
+		case strings.ContainsAny(v, "\r\n"):
+			return "", errors.New("the user agent text must be on one line")
+		}
+		return v, nil
+	case storage.AccessKindPath:
+		switch {
+		case !strings.HasPrefix(v, "/"):
+			return "", errors.New("a path starts with /, like /admin")
+		case strings.ContainsAny(v, "?# \t\r\n"):
+			return "", errors.New("enter only the path, without a query (?) or spaces")
+		case len(v) > 200:
+			return "", errors.New("keep the path under 200 characters")
+		}
+		clean := path.Clean(v)
+		if clean == "/" {
+			return "", errors.New("that covers the whole site; use the site's settings instead")
+		}
+		return clean, nil
+	}
+	return "", fmt.Errorf("unknown rule kind %q", kind)
+}
+
+// validDomain reports whether v looks like a domain name with a dot.
+func validDomain(v string) bool {
+	if len(v) < 3 || len(v) > 253 || !strings.Contains(v, ".") || strings.HasPrefix(v, ".") || strings.Contains(v, "..") {
+		return false
+	}
+	for _, c := range v {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 // accessTarget names what a rule covers, for the audit log.
 func accessTarget(a storage.AccessRule) string {
+	switch a.Kind {
+	case storage.AccessKindASN:
+		return "network AS" + a.Value
+	case storage.AccessKindHost:
+		return "hostname " + a.Value
+	case storage.AccessKindAgent:
+		return "user agent " + strconv.Quote(a.Value)
+	case storage.AccessKindPath:
+		return "path " + a.Value
+	}
 	if a.Country != "" {
 		return geoip.Name(a.Country) + " (" + a.Country + ")"
 	}
 	return a.CIDR
 }
+
+// accessText describes a rule, e.g. "block on all sites until 5 Dec 14:00 UTC (scanner)".
 
 func accessText(a storage.AccessRule) string {
 	verb := "block"

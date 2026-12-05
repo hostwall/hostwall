@@ -70,9 +70,9 @@ type TableOptions struct {
 	// BlockPages hold custom block page text: site domain (or "" for all
 	// sites) -> page.
 	BlockPages map[string]storage.BlockPage
-	// Country returns the country of an address, for country rules. Nil
-	// when geolocation is off.
-	Country func(netip.Addr) string
+	// Lookups find the country, network and hostname of an address for
+	// access rules. Nil ones turn off the rules that need them.
+	Lookups
 	// Challenger runs visitor checks; nil turns them off.
 	Challenger *Challenger
 	// UnderAttackUntil turns on "under attack" mode, which checks every
@@ -88,7 +88,7 @@ type TableOptions struct {
 // NewTable builds a routing table from validated sites.
 func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 	t := &Table{hosts: map[string]*Site{}, engine: o.Engine, trusted: o.TrustedProxies,
-		access: compileAccess(o.AccessRules, time.Now(), o.Country), pages: o.BlockPages, challenge: o.Challenger,
+		access: compileAccess(o.AccessRules, time.Now(), o.Lookups), pages: o.BlockPages, challenge: o.Challenger,
 		attackUntil: o.UnderAttackUntil, onFlood: o.OnFlood, bots: o.Bots}
 	if o.HTTPSAddr != "off" {
 		if _, port, err := net.SplitHostPort(o.HTTPSAddr); err == nil {
@@ -266,7 +266,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Access rules come first: an allowed address skips inspection, a
 	// blocked one is refused (or only recorded in monitor mode).
 	inspect := shouldInspect(site.Config, t.engine != nil, r)
-	rule := t.access.match(site.Config.Domain, st.clientIP, time.Now())
+	rule := t.access.match(site.Config.Domain, accessQuery{ctx: r.Context(), ip: st.clientIP, ua: r.UserAgent(), path: r.URL.Path}, time.Now())
 	if rule != nil && site.Config.Mode == config.ModeOff {
 		rule = nil
 	}

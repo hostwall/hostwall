@@ -1336,3 +1336,8 @@ mark.hit { background: var(--mark-bg); color: var(--mark-text); border-radius: 3
   .attack-btn:not(.attack-on):not(.attack-flood) .attack-text { display: none; }
 }
 .site-opt-alert { background: var(--red-soft); color: var(--red-text); border-color: var(--red-border); display: inline-flex; align-items: center; gap: 4px; }
+
+/* Access rule targets: a kind chip and the value. */
+.rule-target { display: inline-flex; align-items: center; gap: var(--s2); min-width: 0; flex-wrap: wrap; }
+.rule-target .mono { overflow-wrap: anywhere; }
+.rule-kind { font-size: var(--t-xs); padding: 1px 7px; border-radius: var(--r-full); background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); white-space: nowrap; }

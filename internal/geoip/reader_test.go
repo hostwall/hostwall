@@ -12,12 +12,19 @@ import (
 type enc struct{ bytes.Buffer }
 
 func (e *enc) ctrl(typ, size int) {
-	if typ > 7 {
-		e.WriteByte(byte(size))
-		e.WriteByte(byte(typ - 7))
-		return
+	sz, extra := size, -1
+	if size >= 29 { // 29 to 284: one more size byte
+		sz, extra = 29, size-29
 	}
-	e.WriteByte(byte(typ<<5 | size))
+	if typ > 7 {
+		e.WriteByte(byte(sz))
+		e.WriteByte(byte(typ - 7))
+	} else {
+		e.WriteByte(byte(typ<<5 | sz))
+	}
+	if extra >= 0 {
+		e.WriteByte(byte(extra))
+	}
 }
 func (e *enc) str(s string) { e.ctrl(tString, len(s)); e.WriteString(s) }
 func (e *enc) uint(typ int, v uint64, n int) {
@@ -57,14 +64,45 @@ func (t *trie) insert(bits []byte, n int, dataOff int) {
 // buildDB returns an IPv6 database mapping each prefix to a country.
 func buildDB(t *testing.T, nets map[string]string) []byte {
 	t.Helper()
-	var data enc
-	// A shared "names" map reached through a pointer, as real files do.
-	namesOff := data.Len()
-	data.mapHead(1)
-	data.str("en")
-	data.str("Somewhere")
-	var tr trie
+	namesOff := -1
+	recs := map[string]func(*enc){}
 	for prefix, cc := range nets {
+		recs[prefix] = func(data *enc) {
+			if namesOff < 0 {
+				panic("names not written")
+			}
+			data.mapHead(2)
+			data.str("continent")
+			data.mapHead(1)
+			data.str("names")
+			data.pointer0(namesOff)
+			data.str("country")
+			data.mapHead(2)
+			data.str("names")
+			data.pointer0(namesOff)
+			data.str("iso_code")
+			data.str(cc)
+		}
+	}
+	return buildDBWith(t, "Test-Country", func(data *enc) {
+		// A shared "names" map reached through a pointer, as real files do.
+		namesOff = data.Len()
+		data.mapHead(1)
+		data.str("en")
+		data.str("Somewhere")
+	}, recs)
+}
+
+// buildDBWith returns an IPv6 database of the given type: head writes
+// shared data first, then each prefix's record is written by its function.
+func buildDBWith(t *testing.T, dbType string, head func(*enc), recs map[string]func(*enc)) []byte {
+	t.Helper()
+	var data enc
+	if head != nil {
+		head(&data)
+	}
+	var tr trie
+	for prefix, write := range recs {
 		p := netip.MustParsePrefix(prefix)
 		var bits []byte
 		n := p.Bits()
@@ -77,17 +115,7 @@ func buildDB(t *testing.T, nets map[string]string) []byte {
 			bits = a[:]
 		}
 		off := data.Len()
-		data.mapHead(2)
-		data.str("continent")
-		data.mapHead(1)
-		data.str("names")
-		data.pointer0(namesOff)
-		data.str("country")
-		data.mapHead(2)
-		data.str("names")
-		data.pointer0(namesOff)
-		data.str("iso_code")
-		data.str(cc)
+		write(&data)
 		tr.insert(bits, n, off)
 	}
 	nodes := len(tr.kids)
@@ -117,7 +145,7 @@ func buildDB(t *testing.T, nets map[string]string) []byte {
 	m.str("ip_version")
 	m.uint(tUint16, 6, 1)
 	m.str("database_type")
-	m.str("Test-Country")
+	m.str(dbType)
 	m.str("build_epoch")
 	m.uint(tUint64, 1764547200, 8)
 	m.str("description")

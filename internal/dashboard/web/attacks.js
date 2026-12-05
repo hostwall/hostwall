@@ -4,7 +4,7 @@ import {
   busy, siteNames, copyButton, plural, formError, showFormError, reducedMotion, confirmDialog, reportError,
 } from './lib.js';
 import { icon, categoryIcon } from './icons.js';
-import { ruleDialog, shortCIDR } from './access.js';
+import { ruleDialog, ruleLabel, ruleTarget } from './access.js';
 import { loadGeo, countryName, countryChip } from './geo.js';
 
 const RANGES = [['', 'Any time'], ['1h', 'Last hour'], ['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']];
@@ -213,7 +213,7 @@ export async function renderAttack(main, ctx, id) {
   const monitored = e.action === 'monitored';
   const matches = det.matches || [];
   // Refused because the address is on the block list, not by attack rules.
-  const ipBlock = Boolean(det.access_rule) || e.category === 'IP on block list' || e.category === 'Country on block list';
+  const ipBlock = Boolean(det.access_rule) || /on block list$/.test(e.category || '');
   const blockIP = () => ruleDialog({ ip: e.client_ip, site: e.site, onDone: () => { location.hash = '#/access'; } });
 
   clear(main,
@@ -397,11 +397,19 @@ function unblockPanel(e, det, ctx) {
   const panel = h('section', { class: 'card card-pad allow', 'aria-labelledby': 'unblock-title' });
   const cidr = det.access_cidr || e.client_ip;
   const cc = det.access_country || '';
-  const label = cc ? countryName(cc) : shortCIDR(cidr);
+  const kind = det.access_kind || (cc ? 'country' : 'ip');
+  const label = ruleLabel({ kind, cidr, country: cc, value: det.access_value || '' });
+  const why = {
+    country: `${countryName(cc)} is on your block list, so requests from there are refused without inspection.`,
+    asn: `The visitor's network, ${label}, is on your block list, so its requests are refused without inspection.`,
+    host: `The visitor's checked hostname${det.access_host ? ` (${det.access_host})` : ''} is under ${label}, which is on your block list.`,
+    ua: 'The request’s user agent matches a rule on your block list, so it was refused without inspection.',
+    path: `Requests for ${label} are on your block list, so they are refused without inspection.`,
+  }[kind] || 'This address is on your block list, so its requests are refused without inspection.';
   const head = h('div', { class: 'allow-head' },
     h('span', { class: 'allow-ic' }, icon('ban', { size: 18 })),
     h('div', null, h('h2', { id: 'unblock-title' }, 'Blocked by an access rule'),
-      h('p', { class: 'muted small' }, cc ? `${countryName(cc)} is on your block list, so requests from there are refused without inspection.` : 'This address is on your block list, so its requests are refused without inspection.')));
+      h('p', { class: 'muted small' }, why)));
   const manage = h('a', { class: 'link small', href: '#/access' }, 'Manage access rules');
   clear(panel, head, skeleton('lines', 2));
   (async () => {
@@ -414,14 +422,14 @@ function unblockPanel(e, det, ctx) {
     if (!rule) {
       clear(panel, head, h('div', { class: 'banner banner-ok' }, icon('checkCircle', { size: 18 }), h('div', { class: 'banner-body' },
         h('strong', null, 'The rule has been removed'),
-        h('span', { class: 'small' }, `New requests from ${e.client_ip} are inspected as usual.`))), manage);
+        h('span', { class: 'small' }, kind === 'path' || kind === 'ua' ? 'Matching requests are inspected as usual.' : `New requests from ${e.client_ip} are inspected as usual.`))), manage);
       return;
     }
     const btn = h('button', { class: 'btn btn-primary btn-block', type: 'button' }, icon('check', { size: 16 }), 'Unblock');
     btn.addEventListener('click', async () => {
       const ok = await confirmDialog({
         title: `Unblock ${label}?`,
-        text: `The rule is deleted and ${cc ? `visitors from ${label}` : label} can reach ${rule.site || 'your sites'} again. Its requests are still inspected for attacks.`,
+        text: `The rule is deleted and ${kind === 'ip' ? label : kind === 'path' ? `requests for ${label}` : `visitors matching ${label}`} can reach ${rule.site || 'your sites'} again. They are still inspected for attacks.`,
         confirm: 'Unblock',
         danger: false,
       });
@@ -436,7 +444,7 @@ function unblockPanel(e, det, ctx) {
     });
     clear(panel, head,
       h('dl', { class: 'props' },
-        prop('Rule', rule.country ? countryChip(rule.country, { withName: true }) : h('span', { class: 'mono' }, shortCIDR(rule.cidr))),
+        prop('Rule', ruleTarget(rule)),
         prop('Applies to', rule.site || 'all sites'),
         rule.note ? prop('Note', rule.note) : null,
         prop('Added', h('span', { title: fullDate(rule.created_at) }, `${relTime(rule.created_at)}${rule.created_by ? ` by ${rule.created_by}` : ''}`))),

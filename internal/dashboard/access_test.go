@@ -177,3 +177,41 @@ func TestAuditTrail(t *testing.T) {
 		t.Fatalf("filtered %d %v", st, body)
 	}
 }
+
+func TestAccessRuleKindsAPI(t *testing.T) {
+	c, _, _ := signedIn(t)
+	for _, bad := range []map[string]any{
+		{"kind": "ua", "value": "ab", "action": "block"},
+		{"kind": "ua", "value": "curl", "action": "allow"},
+		{"kind": "path", "value": "admin", "action": "block"},
+		{"kind": "path", "value": "/x?y=1", "action": "block"},
+		{"kind": "path", "value": "/./", "action": "block"},
+		{"kind": "host", "value": "not a domain", "action": "block"},
+		{"kind": "host", "value": "localhost", "action": "block"},
+		{"kind": "asn", "value": "AS64500", "action": "block"}, // no network database in this test
+		{"kind": "asn", "value": "ASx", "action": "block"},
+		{"kind": "regex", "value": ".*", "action": "block"},
+	} {
+		if st, body := c.call("POST", "/api/access", bad); st != 400 {
+			t.Errorf("%v: %d %v", bad, st, body)
+		}
+	}
+	for _, ok := range []struct {
+		in        map[string]any
+		kind, val string
+	}{
+		{map[string]any{"kind": "ua", "value": " SQLmap ", "action": "block"}, "ua", "sqlmap"},
+		{map[string]any{"kind": "path", "value": "/wp-admin/", "action": "challenge"}, "path", "/wp-admin"},
+		{map[string]any{"kind": "host", "value": "*.Crawl.Example.com.", "action": "allow"}, "host", "crawl.example.com"},
+	} {
+		st, body := c.call("POST", "/api/access", ok.in)
+		rule, _ := body["rule"].(map[string]any)
+		if st != 200 || rule["kind"] != ok.kind || rule["value"] != ok.val || rule["cidr"] != "" {
+			t.Errorf("%v: %d %v", ok.in, st, body)
+		}
+	}
+	_, body := c.call("GET", "/api/access", nil)
+	if rules, _ := body["rules"].([]any); len(rules) != 3 {
+		t.Fatalf("rules %v", body)
+	}
+}

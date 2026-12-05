@@ -118,7 +118,7 @@ func Explain(e storage.Event) Explanation {
 		ex.Advice = "To let SEO tools crawl the site, allow them in the site's settings."
 		return ex
 	}
-	if e.Details.AccessRule != 0 || e.Category == storage.CategoryBlockedIP || e.Category == storage.CategoryBlockedCountry {
+	if e.Details.AccessRule != 0 || strings.HasSuffix(e.Category, "on block list") {
 		return explainAccess(e, ex)
 	}
 	if c, ok := categoryByName(e.Category); ok {
@@ -158,6 +158,37 @@ func explainAccess(e storage.Event, ex Explanation) Explanation {
 	where := "all sites"
 	if e.Details.AccessSite != "" {
 		where = e.Details.AccessSite
+	}
+	monitored := "The site is in monitor mode, so this request was allowed. It will be refused once the site is in block mode."
+	if v := e.Details.AccessValue; v != "" {
+		switch e.Details.AccessKind {
+		case storage.AccessKindASN:
+			ex.Summary = fmt.Sprintf("The visitor's IP address %s belongs to network AS%s, which is on your block list.", e.ClientIP, v)
+			ex.Details = []string{fmt.Sprintf("Access rule: block network AS%s on %s.", v, where)}
+			ex.Advice = "To let this visitor in, add an \"Always allow\" rule for their address, or remove the network rule on the Access page."
+		case storage.AccessKindHost:
+			name := e.Details.AccessHost
+			if name == "" {
+				name = "a name"
+			}
+			ex.Summary = fmt.Sprintf("The visitor's address %s has the hostname %s, which is under %s on your block list.", e.ClientIP, name, v)
+			ex.Details = []string{fmt.Sprintf("Access rule: block hostname %s on %s.", v, where), "The hostname is the address's reverse DNS name, confirmed by looking the name up again, so it can't be faked."}
+			ex.Advice = "To let this visitor in, add an \"Always allow\" rule for their address, or remove the hostname rule on the Access page."
+		case storage.AccessKindAgent:
+			ex.Summary = fmt.Sprintf("The request's user agent contains %q, which is on your block list.", v)
+			ex.Details = []string{fmt.Sprintf("Access rule: block user agent %q on %s.", v, where)}
+			ex.Advice = "If a real visitor or tool needs in, make the rule's text more specific, or remove it on the Access page."
+		case storage.AccessKindPath:
+			ex.Summary = fmt.Sprintf("Requests for %s are on your block list.", v)
+			ex.Details = []string{fmt.Sprintf("Access rule: block %s and everything below it on %s.", v, where)}
+			ex.Advice = "To reach this path yourself, add an \"Always allow\" rule for your address, or remove the path rule on the Access page."
+		}
+		if ex.Summary != "" {
+			if e.Action == storage.ActionMonitored {
+				ex.Advice = monitored
+			}
+			return ex
+		}
 	}
 	if cc := e.Details.AccessCountry; cc != "" {
 		ex.Summary = fmt.Sprintf("The visitor's IP address %s is in %s, a country on your block list.", e.ClientIP, geoip.Name(cc))

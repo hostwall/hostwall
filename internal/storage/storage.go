@@ -175,7 +175,10 @@ func Open(dataDir string) (*DB, error) {
 		`ALTER TABLE events ADD COLUMN country TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE access_rules ADD COLUMN country TEXT NOT NULL DEFAULT ''`,
 		`DROP INDEX IF EXISTS access_rules_site_cidr`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS access_rules_target ON access_rules(site, cidr, country)`,
+		`ALTER TABLE access_rules ADD COLUMN kind TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE access_rules ADD COLUMN value TEXT NOT NULL DEFAULT ''`,
+		`DROP INDEX IF EXISTS access_rules_target`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS access_rules_match ON access_rules(site, cidr, country, kind, value)`,
 	} {
 		if _, err := sqlDB.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			sqlDB.Close()

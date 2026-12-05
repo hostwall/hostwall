@@ -45,7 +45,7 @@ func (t *Table) checkBot(r *http.Request, site *Site, ip string) botVerdict {
 
 // botEvent builds the event for a refused bot.
 func botEvent(r *http.Request, site *Site, st *reqState, v botVerdict) storage.Event {
-	ev := accessEvent(r, site, st, &accessRule{id: 0})
+	ev := accessEvent(r, site, st, &accessHit{accessRule: &accessRule{}})
 	ev.Category = v.refuse
 	ev.Details.AccessRule = 0
 	ev.Details.Bot = v.bot.Name
