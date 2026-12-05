@@ -22,7 +22,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 
 | Feature | SafeLine | BunkerWeb | open-appsec | CrowdSec | HostWall |
 | --- | --- | --- | --- | --- | --- |
-| Rate limiting | ✅ | ✅ | ✅ | ✅ | Per site and IP now; per path Phase 2 |
+| Rate limiting | ✅ | ✅ | ✅ | ✅ | Per site, path and IP |
 | HTTP flood (layer 7 DDoS) protection | ✅ | 💰 | ? | ✅ | Phase 2 |
 | "I'm under attack" switch | ? | ➖ | ➖ | ➖ | Phase 2 |
 | Bot challenge | ✅ | ✅ | 💰 | ➖ | Phase 2: proof-of-work, Turnstile, hCaptcha |

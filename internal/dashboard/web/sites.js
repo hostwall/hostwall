@@ -101,6 +101,8 @@ function siteOptions(st) {
   if (st.log_requests === false) opts.push(h('span', { class: 'site-opt' }, 'Request log off'));
   if (st.compress === false) opts.push(h('span', { class: 'site-opt' }, 'Compression off'));
   if (st.rate_limit) opts.push(h('span', { class: 'site-opt' }, `Rate limit ${num(st.rate_limit)}/min`));
+  const rl = st.rate_limits || [];
+  if (rl.length) opts.push(h('span', { class: 'site-opt', title: rl.map((r) => `${(r.methods || []).join(',')} ${r.path} ${r.requests}/${r.per}`.trim()).join('\n') }, `${rl.length} path ${rl.length === 1 ? 'limit' : 'limits'}`));
   if (st.max_body) opts.push(h('span', { class: 'site-opt' }, `Uploads up to ${st.max_body}`));
   if (st.timeout) opts.push(h('span', { class: 'site-opt' }, `Timeout ${st.timeout} s`));
   if (st.load_balance === 'ip_hash') opts.push(h('span', { class: 'site-opt' }, 'Sticky visitors'));
@@ -178,7 +180,7 @@ function siteBody(st, overrides = {}) {
     paranoia: st.paranoia || 1, fail: st.fail || 'open', tls: st.tls || 'auto', headers: st.headers || 'basic',
     // Always sent, so changing one setting keeps the others (and their overrides).
     compress: st.compress !== false, skip_paths: st.skip_paths || [], inspect_static: !!st.inspect_static, log_requests: st.log_requests !== false,
-    rate_limit: st.rate_limit || 0, host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
+    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
     max_body: st.max_body || '', load_balance: st.load_balance || 'round_robin', request_headers: st.request_headers || [], response_headers: st.response_headers || [],
     ...overrides,
   };
@@ -275,8 +277,40 @@ export const siteHref = (domain) => `#/sites/${encodeURIComponent(domain)}`;
 const NEW_SITE = {
   domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, fail: 'open', tls: 'auto', headers: 'basic',
   compress: true, skip_paths: [], inspect_static: false, log_requests: true,
-  rate_limit: 0, host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
+  rate_limit: 0, rate_limits: [], host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
 };
+
+/**
+ * pathLimitsEditor edits a site's path rate limits as rows of path,
+ * requests, window and methods. value() returns the rules to save.
+ */
+function pathLimitsEditor(rules) {
+  const list = h('div', { class: 'rl-rows' });
+  const empty = h('p', { class: 'muted small rl-empty' }, 'No path limits. A login page with 10 requests a minute is a good start.');
+  const sync = () => { empty.hidden = list.children.length > 0; add.disabled = list.children.length >= 20; };
+  const row = (r = { path: '', requests: 10, per: 'minute', methods: [] }) => {
+    const path = h('input', { type: 'text', value: r.path, placeholder: '/login', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Path' });
+    const requests = h('input', { type: 'number', min: '1', max: '1000000', value: String(r.requests), 'aria-label': 'Requests' });
+    const per = select('per', [['second', 'a second'], ['minute', 'a minute'], ['hour', 'an hour']], r.per || 'minute');
+    per.setAttribute('aria-label', 'Window');
+    const method = select('method', [['', 'Any method'], ['POST', 'POST only'], ['GET', 'GET only']], (r.methods || []).join(','));
+    if (r.methods?.length && !['POST', 'GET'].includes(r.methods.join(','))) method.append(h('option', { value: r.methods.join(','), selected: true }, r.methods.join(', ')));
+    method.setAttribute('aria-label', 'Methods');
+    const del = h('button', { type: 'button', class: 'icon-btn icon-btn-sm danger', title: 'Remove', 'aria-label': 'Remove this limit',
+      onClick: () => { el.remove(); sync(); list.dispatchEvent(new Event('input', { bubbles: true })); } }, icon('trash', { size: 14 }));
+    const el = h('div', { class: 'rl-row' }, path, requests, per, method, del);
+    el.value = () => ({ path: path.value.trim(), requests: Number(requests.value), per: per.value, methods: method.value ? method.value.split(',') : [] });
+    return el;
+  };
+  const add = h('button', { type: 'button', class: 'btn btn-sm', onClick: () => { const r = row(); list.append(r); sync(); r.querySelector('input').focus(); } },
+    icon('plus', { size: 14 }), 'Add a path limit');
+  rules.forEach((r) => list.append(row(r)));
+  sync();
+  return {
+    el: h('div', { class: 'rl-editor' }, list, empty, add),
+    value: () => [...list.children].map((r) => r.value()).filter((r) => r.path),
+  };
+}
 
 /** presetSelect is a select of presets that keeps a custom current value. */
 function presetSelect(presets, value, disabled) {
@@ -366,6 +400,7 @@ export async function renderSiteEditor(main, ctx, arg) {
   upstream.addEventListener('input', syncProxy);
   hostSel.addEventListener('change', syncProxy);
   const rate = presetSelect([[0, 'Off'], [60, '60 a minute (1 a second)'], [120, '120 a minute'], [300, '300 a minute'], [600, '600 a minute (10 a second)'], [1200, '1,200 a minute'], [3000, '3,000 a minute']], v.rate_limit);
+  const pathLimits = pathLimitsEditor(v.rate_limits);
   const timeout = presetSelect([[0, 'No limit'], [10, '10 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']], v.timeout, locked.has('timeout'));
   const maxBody = presetSelect([['', 'No limit'], ['1MB', '1 MB'], ['10MB', '10 MB'], ['50MB', '50 MB'], ['100MB', '100 MB'], ['1GB', '1 GB']], v.max_body, locked.has('max_body'));
   const reqHeaders = h('textarea', { rows: '3', placeholder: 'X-Served-By: hostwall\n-Cookie', spellcheck: 'false', class: 'mono', disabled: locked.has('request_headers') });
@@ -394,13 +429,15 @@ export async function renderSiteEditor(main, ctx, arg) {
         paranoia: Number(paranoia.value), fail: fail.value, tls: tls.value, headers: headers.value,
         compress: compress.input.checked, inspect_static: inspectStatic.input.checked, log_requests: logReq.input.checked,
         skip_paths: skipPaths.value.split('\n').map((x) => x.trim()).filter(Boolean),
-        rate_limit: Number(rate.value), timeout: Number(timeout.value), max_body: maxBody.value,
+        rate_limit: Number(rate.value), rate_limits: pathLimits.value(), timeout: Number(timeout.value), max_body: maxBody.value,
         load_balance: lb.value, tls_skip_verify: !verify.input.checked,
         host_header: hostSel.value === 'visitor' ? '' : hostSel.value === 'upstream' ? 'upstream' : hostCustom.value.trim(),
         request_headers: reqHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
         response_headers: respHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
       };
       if (hostSel.value === 'custom' && !body.host_header) return showFormError(err, new Error('Enter the host header to send, or choose another option.'));
+      if (body.rate_limits.some((x) => !x.path.startsWith('/'))) return showFormError(err, new Error('Each limited path starts with /, e.g. /login.'));
+      if (body.rate_limits.some((x) => !(x.requests >= 1))) return showFormError(err, new Error('Each path limit needs at least 1 request.'));
       if (body.skip_paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each path to skip starts with /, e.g. /healthz.'));
       if (!body.domain) return showFormError(err, new Error('Enter the domain of the site.'));
       if (!body.upstream.length) return showFormError(err, new Error('Enter the address of your app, e.g. localhost:3000.'));
@@ -438,7 +475,9 @@ export async function renderSiteEditor(main, ctx, arg) {
     h('div', { class: 'field' },
       h('label', { for: paranoia.id }, 'Paranoia level ', parValue),
       paranoia, parHint),
-    field('Rate limit per IP address', rate, 'Visitors over the limit get "Too many requests" until the next minute (monitor mode only records them). Always-allowed addresses are never limited.')),
+    field('Rate limit per IP address', rate, 'Visitors over the limit get "Too many requests" until the next minute (monitor mode only records them). Always-allowed addresses are never limited.'),
+    h('div', { class: 'field' }, h('span', { class: 'label' }, 'Stricter limits for paths (optional)'), pathLimits.el,
+      h('div', { class: 'hint' }, 'For pages that attract brute force, like /login or /wp-login.php. A path covers everything below it; the most specific path wins. Counted per IP address, separately from the site limit.'))),
   section(4, 'Reverse proxy', 'How requests reach your app and how answers come back.',
     h('div', { class: 'form-row' },
       field('App response timeout', timeout, lockHint('timeout', 'How long to wait for your app to start answering. Visitors get "Website unavailable" after that.')),

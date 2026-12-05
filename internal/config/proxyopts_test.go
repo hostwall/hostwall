@@ -74,3 +74,41 @@ func TestRateLimitOverride(t *testing.T) {
 		t.Errorf("apply %+v", s)
 	}
 }
+
+func TestRateLimitRules(t *testing.T) {
+	c := Default()
+	s := Site{Domain: "shop.example.com", Upstream: StringList{"localhost:3000"},
+		RateLimits: []RateLimitRule{{Path: " /login/ ", Requests: 10, Methods: []string{" post"}}}}
+	c.Normalize(&s)
+	if err := ValidateSite(&s); err != nil {
+		t.Fatal(err)
+	}
+	r := s.RateLimits[0]
+	if r.Path != "/login" || r.Per != "minute" || r.Methods[0] != "POST" || r.WindowSeconds() != 60 {
+		t.Errorf("normalized %+v", r)
+	}
+	for p, want := range map[string]bool{"/login": true, "/login/x": true, "/loginx": false, "/": false} {
+		if r.MatchesPath(p) != want {
+			t.Errorf("MatchesPath(%q) = %v", p, !want)
+		}
+	}
+	if !(RateLimitRule{Path: "/"}).MatchesPath("/anything") || r.MatchesMethod("GET") || !r.MatchesMethod("POST") {
+		t.Error("match")
+	}
+	bad := map[string][]RateLimitRule{
+		"plain path":    {{Path: "login", Requests: 1}},
+		"plain path ":   {{Path: "/a*", Requests: 1}},
+		"requests must": {{Path: "/a", Requests: 0}},
+		"per must":      {{Path: "/a", Requests: 1, Per: "day"}},
+		"not an HTTP":   {{Path: "/a", Requests: 1, Methods: []string{"PO ST"}}},
+		"keep one":      {{Path: "/a", Requests: 1}, {Path: "/a/", Requests: 2}},
+	}
+	for want, rules := range bad {
+		s := Site{Domain: "shop.example.com", Upstream: StringList{"localhost:3000"}, RateLimits: rules}
+		c.Normalize(&s)
+		err := ValidateSite(&s)
+		if err == nil || !strings.Contains(err.Error(), strings.TrimSpace(want)) {
+			t.Errorf("%s: got %v", want, err)
+		}
+	}
+}

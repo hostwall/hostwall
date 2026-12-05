@@ -68,7 +68,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 **Goal:** cover every everyday protection feature that BunkerWeb and SafeLine offer, all free.
 **Main users:** self-hosters and small businesses / agencies.
 
-- [ ] Rate limits per site, path and IP; HTTP flood (layer 7 DDoS) protection; "I'm under attack" switch *Per-site, per-IP rate limits (requests a minute) are done.*
+- [ ] Rate limits per site, path and IP; HTTP flood (layer 7 DDoS) protection; "I'm under attack" switch *Per-site and per-path rate limits per IP address are done.*
 - [ ] Proof-of-work challenge; Turnstile and hCaptcha options; cookie/JS challenge
 - [ ] Verified good bots and AI-crawler controls; fake-bot detection by IP
 - [ ] IP, country, ASN, reverse-DNS, user-agent and URL allow / block / greylist *IP and CIDR allow / block lists per site, with expiry, and country blocking (own MMDB reader, DB-IP Lite) are done.*

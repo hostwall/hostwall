@@ -194,7 +194,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .icon-btn-sm { width: 26px; height: 26px; border-radius: var(--r-sm); }
 .icon-btn.danger:hover { color: var(--red-text); background: var(--red-soft); }
 
-input[type="text"], input[type="email"], input[type="password"], input[type="search"], textarea, .select, select:not(.chip-select) {
+input[type="text"], input[type="number"], input[type="email"], input[type="password"], input[type="search"], textarea, .select, select:not(.chip-select) {
   width: 100%; height: 36px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--border-2);
   background: var(--surface); color: var(--text); font-size: var(--t-base); box-shadow: var(--shadow-xs);
   transition: border-color var(--dur), box-shadow var(--dur);
@@ -1299,3 +1299,17 @@ mark.hit { background: var(--mark-bg); color: var(--mark-text); border-radius: 3
   .editor-actions .btn { flex: 1; justify-content: center; }
 }
 .field select + input { margin-top: var(--s2); }
+
+/* Path rate limits on the site page */
+.rl-editor { display: grid; gap: var(--s2); justify-items: start; }
+.rl-rows { display: grid; gap: var(--s2); width: 100%; }
+.rl-rows:empty { display: none; }
+.rl-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 112px 124px 26px; gap: var(--s2); align-items: center; }
+.rl-row .select, .rl-row input { min-width: 0; }
+.rl-empty { margin: 0; }
+@media (max-width: 640px) {
+  .rl-row { grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1fr) 26px; padding-bottom: var(--s2); border-bottom: 1px solid var(--border); }
+  .rl-row > input[aria-label="Path"] { grid-column: 1 / -1; }
+  .rl-row:last-child { border-bottom: 0; padding-bottom: 0; }
+  .rl-row .select { padding-right: 24px; }
+}

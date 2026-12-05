@@ -84,12 +84,20 @@ type Explanation struct {
 func Explain(e storage.Event) Explanation {
 	ex := Explanation{Title: e.Category}
 	if e.Category == storage.CategoryRateLimited {
-		ex.Summary = fmt.Sprintf("The address %s sent more than %d requests in one minute, the limit for this site.", e.ClientIP, e.Details.RateLimit)
-		ex.Details = []string{"Only the first request over the limit is recorded each minute; the rest are refused the same way."}
+		per := e.Details.RatePer
+		if per == "" {
+			per = "minute"
+		}
+		if e.Details.RatePath != "" {
+			ex.Summary = fmt.Sprintf("The address %s sent more than %d requests a %s to %s, the limit for that path.", e.ClientIP, e.Details.RateLimit, per, e.Details.RatePath)
+		} else {
+			ex.Summary = fmt.Sprintf("The address %s sent more than %d requests in one minute, the limit for this site.", e.ClientIP, e.Details.RateLimit)
+		}
+		ex.Details = []string{fmt.Sprintf("Only the first request over the limit is recorded each %s; the rest are refused the same way.", per)}
 		if e.Action == storage.ActionMonitored {
 			ex.Advice = "The site is in monitor mode, so the requests were allowed. If this is a real visitor or a service you use, raise the rate limit in the site's settings or always allow the address."
 		} else {
-			ex.Advice = "The address can send requests again when the next minute starts. If it's a service you trust, always allow it on the Access page or raise the site's rate limit."
+			ex.Advice = fmt.Sprintf("The address can send requests again when the next %s starts. If it's a service you trust, always allow it on the Access page or raise the rate limit.", per)
 		}
 		return ex
 	}

@@ -177,6 +177,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request, _ storage.U
 		}
 		v.SkipPaths = nonNil(v.SkipPaths)
 		v.RequestHeaders = nonNil(v.RequestHeaders)
+		v.RateLimits = nonNil(v.RateLimits)
 		v.ResponseHeaders = nonNil(v.ResponseHeaders)
 		v.Series, _ = s.o.DB.StatsSeries(r.Context(), st.Domain, time.Now().Add(-23*time.Hour), time.Hour)
 		v.Series = nonNil(v.Series)
@@ -200,11 +201,12 @@ type siteInput struct {
 	TLS      string   `json:"tls"`
 	Headers  string   `json:"headers"`
 
-	Compress      *bool    `json:"compress"`
-	SkipPaths     []string `json:"skip_paths"`
-	InspectStatic bool     `json:"inspect_static"`
-	LogRequests   *bool    `json:"log_requests"`
-	RateLimit     int      `json:"rate_limit"`
+	Compress      *bool                  `json:"compress"`
+	SkipPaths     []string               `json:"skip_paths"`
+	InspectStatic bool                   `json:"inspect_static"`
+	LogRequests   *bool                  `json:"log_requests"`
+	RateLimit     int                    `json:"rate_limit"`
+	RateLimits    []config.RateLimitRule `json:"rate_limits"`
 
 	HostHeader      string   `json:"host_header"`
 	TLSSkipVerify   bool     `json:"tls_skip_verify"`
@@ -234,7 +236,7 @@ func (in siteInput) site() config.Site {
 	}
 	return config.Site{Domain: in.Domain, Aliases: aliases, Upstream: ups, Mode: in.Mode, Paranoia: in.Paranoia,
 		Fail: in.Fail, TLS: in.TLS, Headers: in.Headers, Compress: in.Compress, SkipPaths: skip,
-		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit,
+		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit, RateLimits: in.RateLimits,
 		HostHeader: in.HostHeader, TLSSkipVerify: in.TLSSkipVerify, Timeout: in.Timeout, MaxBody: in.MaxBody,
 		LoadBalance: in.LoadBalance, RequestHeaders: in.RequestHeaders, ResponseHeaders: in.ResponseHeaders,
 		Source: config.SourceDashboard}

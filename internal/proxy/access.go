@@ -117,11 +117,15 @@ func (l *accessList) match(site, ip string, now time.Time) *accessRule {
 }
 
 // rateEvent builds the event for a request over the site's rate limit.
-func rateEvent(r *http.Request, site *Site, st *reqState) storage.Event {
+func rateEvent(r *http.Request, site *Site, st *reqState, hit *rateHit) storage.Event {
 	ev := accessEvent(r, site, st, &accessRule{id: 0})
 	ev.Category = storage.CategoryRateLimited
 	ev.Details.AccessRule = 0
-	ev.Details.RateLimit = site.Config.RateLimit
+	ev.Details.RateLimit = hit.l.limit
+	ev.Details.RatePath = hit.path
+	if hit.per != "minute" {
+		ev.Details.RatePer = hit.per
+	}
 	return ev
 }
 

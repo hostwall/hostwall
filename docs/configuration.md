@@ -216,6 +216,9 @@ sites:
     headers: basic
     compress: true
     rate_limit: 600          # requests a minute per IP address; 0 = off
+    rate_limits:             # stricter limits for some paths
+      - { path: /login, requests: 10, per: minute, methods: [POST] }
+      - { path: /api, requests: 50, per: second }
     # Reverse proxy
     host_header: ""          # "" = the visitor's host, "upstream", or a hostname
     timeout: 60              # seconds to wait for the app; 0 = no limit
@@ -240,6 +243,7 @@ sites:
 | `inspect_static` | bool | `false` | Also inspect static files. By default, simple `GET` and `HEAD` requests for files such as `.css`, `.js`, `.png` or `.woff2`, with no query string and no body, skip the WAF to save CPU. Turn this on if your app generates responses under such extensions. |
 | `log_requests` | bool | `true` | Record this site's requests in the [request log](#request-log). |
 | `rate_limit` | integer | `0` (off) | The most requests one IP address may make per minute, `10` to `1000000`. See [Rate limiting](#rate-limiting). |
+| `rate_limits` | list | `[]` | Stricter limits for paths, such as a login page. Each has a `path`, `requests` (`1` to `1000000`), `per` (`second`, `minute` or `hour`, default `minute`) and optional `methods` such as `[POST]`. At most 20. See [Limits for paths](#limits-for-paths). |
 | `host_header` | `""`, `upstream` or hostname | `""` | The `Host` header sent to your app. `""` sends the visitor's host (what most apps expect). `upstream` sends the host of the upstream address, for hosted services that only answer to their own name. Any other value, such as `internal.example.com`, is sent as written. |
 | `tls_skip_verify` | bool | `false` | Accept any certificate from an `https://` upstream, for an app on your own network with a self-signed certificate. Traffic is still encrypted, but not protected against someone in the middle, so only use it on a network you trust. |
 | `timeout` | seconds | `0` (no limit) | How long to wait for your app to start answering, `0` to `3600`. After that the visitor gets a `502` "Website unavailable" page. Long downloads and WebSockets are not cut off once the answer has started. |
@@ -255,7 +259,7 @@ Notes:
 - Wildcard hostnames such as `*.example.com` pass validation but **don't match any requests yet**. List each hostname in `aliases` instead.
 - An `https://` upstream must have a certificate that is valid for its hostname, unless `tls_skip_verify` is on.
 - WebSockets and HTTP/2 work without any setting.
-- For sites from the config file, the dashboard can change `rate_limit` (it's a protection setting) but not the reverse proxy settings, which stay in the file like `upstream`.
+- For sites from the config file, the dashboard can change `rate_limit` and `rate_limits` (they're protection settings) but not the reverse proxy settings, which stay in the file like `upstream`.
 
 ### What HostWall sends to your app
 
@@ -296,6 +300,29 @@ With `rate_limit` set, HostWall counts the requests each IP address makes to the
 - In **monitor** mode its requests go through and are only recorded.
 
 The first request over the limit each minute is recorded on the Attacks page as **Rate limit exceeded**; the rest are refused the same way without filling the log. Addresses with an "Always allow" [access rule](./dashboard.md#access-rules) are never limited, and a site that is `off` isn't limited either. The limit applies to every request, including static files, so leave room for pages that load many images or scripts: 600 a minute (10 a second) is a reasonable start for a website, less for a login page or an API.
+
+### Limits for paths
+
+`rate_limits` adds stricter limits for parts of a site, to slow down password guessing on a login page or scraping of an API:
+
+```yaml
+rate_limits:
+  - path: /login
+    requests: 10
+    per: minute
+    methods: [POST]      # only count form submissions; leave out for all methods
+  - path: /wp-login.php
+    requests: 5
+    per: minute
+  - path: /api
+    requests: 20
+    per: second
+```
+
+- A path covers itself and everything below it, like `skip_paths`: `/api` matches `/api` and `/api/orders` but not `/apidocs`. The request path is normalised first, so `/api/../login` counts as `/login`.
+- When several rules match, only the most specific counts the request: the longest path, and a rule for some methods before a rule for all of them.
+- Each rule is counted on its own, per IP address, in clock seconds, minutes or hours. A request also counts towards the site-wide `rate_limit`, and going over either one refuses it.
+- In block mode a visitor over the limit gets the `429` page with a `Retry-After` header until the window ends. The Attacks page shows which path's limit was hit.
 
 ## Modes
 

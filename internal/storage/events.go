@@ -48,7 +48,10 @@ type EventDetails struct {
 	AccessCountry string `json:"access_country,omitempty"`
 	AccessCIDR    string `json:"access_cidr,omitempty"`
 	// RateLimit is the site's limit (requests a minute) for rate limit events.
-	RateLimit  int    `json:"rate_limit,omitempty"`
+	RateLimit int `json:"rate_limit,omitempty"`
+	// RatePath and RatePer describe a path rate limit ("" for the site-wide one).
+	RatePath   string `json:"rate_path,omitempty"`
+	RatePer    string `json:"rate_per,omitempty"`
 	AccessSite string `json:"access_site,omitempty"` // "" when the rule covers all sites
 }
 

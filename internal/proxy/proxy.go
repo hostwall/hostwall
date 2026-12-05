@@ -36,6 +36,7 @@ type Site struct {
 	reqHeaders  []config.HeaderRule
 	respHeaders []config.HeaderRule
 	limiter     *rateLimiter
+	pathLimits  []pathLimit
 }
 
 // Table is an immutable routing table. Reloads build a new Table and swap
@@ -95,6 +96,7 @@ func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 			return nil, err
 		}
 		s.limiter = limiterFor(sc)
+		s.pathLimits = pathLimitsFor(sc)
 		s.proxy = newReverseProxy(s, transportFor(o.Transport, sc), o.Recorder, o.Log)
 		t.sites = append(t.sites, s)
 		for _, h := range sc.Hosts() {
@@ -241,25 +243,25 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rule = nil
 	}
 	// The rate limit applies to everyone but always-allowed addresses.
-	if site.limiter != nil && site.Config.Mode != config.ModeOff && (rule == nil || !rule.allow) {
+	if (site.limiter != nil || len(site.pathLimits) > 0) && site.Config.Mode != config.ModeOff && (rule == nil || !rule.allow) {
 		now := time.Now()
-		if n := site.limiter.hit(st.clientIP, now); n > site.limiter.limit {
-			first := n == site.limiter.limit+1 // one event per address per minute
+		if hit := site.checkRate(r, st.clientIP, now); hit != nil {
+			first := hit.first // one event per address per window
 			if site.Config.Mode == config.ModeBlock {
 				st.outcome.Blocked = true
 				if first {
-					ev := rateEvent(r, site, st)
+					ev := rateEvent(r, site, st, hit)
 					ev.Action = storage.ActionBlocked
 					ev.Status = http.StatusTooManyRequests
 					h.rec.Event(ev)
 				}
-				sw.Header().Set("Retry-After", strconv.Itoa(retryAfter(now)))
+				sw.Header().Set("Retry-After", strconv.Itoa(hit.l.retryAfter(now)))
 				writePage(sw, r, rateLimitedPage(st.id, t.blockPage(site.Config.Domain)))
 				return
 			}
 			if first && rule == nil {
 				st.outcome.Monitored = true
-				ev := rateEvent(r, site, st)
+				ev := rateEvent(r, site, st, hit)
 				ev.Action = storage.ActionMonitored
 				st.event = &ev
 			}

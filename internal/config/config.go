@@ -101,6 +101,9 @@ type Site struct {
 	// RateLimit is the most requests one IP address may make per minute;
 	// more get status 429 (block mode) or are recorded (monitor mode). 0 is off.
 	RateLimit int `yaml:"rate_limit,omitempty" json:"rate_limit"`
+	// RateLimits are stricter limits for paths, such as a login page. Each
+	// is counted on its own, per IP address.
+	RateLimits []RateLimitRule `yaml:"rate_limits,omitempty" json:"rate_limits"`
 
 	// Reverse proxy settings.
 
@@ -372,6 +375,7 @@ func (c *Config) Normalize(s *Site) {
 	s.HostHeader = strings.TrimSpace(s.HostHeader)
 	s.MaxBody = strings.TrimSpace(s.MaxBody)
 	s.LoadBalance = lower(s.LoadBalance)
+	s.RateLimits = cleanRateLimits(s.RateLimits)
 	if s.LoadBalance == "" {
 		s.LoadBalance = LBRoundRobin
 	}
@@ -385,6 +389,65 @@ func cleanLines(in []string) []string {
 		if l = strings.TrimSpace(l); l != "" {
 			out = append(out, l)
 		}
+	}
+	return out
+}
+
+// RateLimitRule limits how often one IP address may request a path.
+type RateLimitRule struct {
+	// Path matches itself and everything below it, like skip_paths.
+	Path     string `yaml:"path" json:"path"`
+	Requests int    `yaml:"requests" json:"requests"`
+	// Per is the window: "second", "minute" (default) or "hour".
+	Per string `yaml:"per,omitempty" json:"per"`
+	// Methods limits the rule to some request methods, e.g. [POST]; empty
+	// means all.
+	Methods []string `yaml:"methods,omitempty" json:"methods"`
+}
+
+// Rate limit windows.
+var rateWindows = map[string]int64{"second": 1, "minute": 60, "hour": 3600}
+
+// WindowSeconds returns the length of the rule's window.
+func (r RateLimitRule) WindowSeconds() int64 { return rateWindows[r.Per] }
+
+// MatchesPath reports whether a cleaned request path is under the rule's path.
+func (r RateLimitRule) MatchesPath(cleanPath string) bool {
+	return r.Path == "/" || cleanPath == r.Path || strings.HasPrefix(cleanPath, r.Path+"/")
+}
+
+// MatchesMethod reports whether the rule applies to a request method.
+func (r RateLimitRule) MatchesMethod(m string) bool {
+	if len(r.Methods) == 0 {
+		return true
+	}
+	for _, x := range r.Methods {
+		if x == m {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanRateLimits(in []RateLimitRule) []RateLimitRule {
+	var out []RateLimitRule
+	for _, r := range in {
+		r.Path = strings.TrimSpace(r.Path)
+		if r.Path != "/" {
+			r.Path = strings.TrimSuffix(r.Path, "/")
+		}
+		r.Per = lower(r.Per)
+		if r.Per == "" {
+			r.Per = "minute"
+		}
+		var ms []string
+		for _, m := range r.Methods {
+			if m = strings.ToUpper(strings.TrimSpace(m)); m != "" {
+				ms = append(ms, m)
+			}
+		}
+		r.Methods = ms
+		out = append(out, r)
 	}
 	return out
 }
@@ -623,6 +686,31 @@ func validateProxyFields(s *Site) error {
 	}
 	if s.RateLimit != 0 && (s.RateLimit < 10 || s.RateLimit > 1000000) {
 		return fmt.Errorf("rate_limit must be 0 (off) or 10 to 1000000 requests a minute, not %d", s.RateLimit)
+	}
+	if len(s.RateLimits) > 20 {
+		return errors.New("rate_limits can have at most 20 rules")
+	}
+	seenLimit := map[string]bool{}
+	for _, r := range s.RateLimits {
+		if !strings.HasPrefix(r.Path, "/") || strings.ContainsAny(r.Path, "*?# ") || len(r.Path) > 200 {
+			return fmt.Errorf("rate limit path %q must be a plain path such as /login", r.Path)
+		}
+		if r.Requests < 1 || r.Requests > 1000000 {
+			return fmt.Errorf("rate limit for %s: requests must be 1 to 1000000, not %d", r.Path, r.Requests)
+		}
+		if r.WindowSeconds() == 0 {
+			return fmt.Errorf("rate limit for %s: per must be second, minute or hour, not %q", r.Path, r.Per)
+		}
+		for _, m := range r.Methods {
+			if !validHeaderName(m) || strings.ContainsAny(m, "-_") {
+				return fmt.Errorf("rate limit for %s: %q is not an HTTP method", r.Path, m)
+			}
+		}
+		key := r.Path + " " + strings.Join(r.Methods, ",")
+		if seenLimit[key] {
+			return fmt.Errorf("there are two rate limits for %s; keep one", r.Path)
+		}
+		seenLimit[key] = true
 	}
 	if _, err := ParseHeaderRules(s.RequestHeaders); err != nil {
 		return fmt.Errorf("request_headers: %w", err)

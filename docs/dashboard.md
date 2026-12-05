@@ -60,7 +60,7 @@ The Sites page lists every protected site with its domain and aliases, its upstr
 
 - **Add site** opens its own page, with a connection check (DNS and app reachability) beside the settings. See [Add a site](./add-a-site.md).
   - **Where your app runs:** the app address, load balancing (when there are several), the host header sent to the app, and whether to verify an `https://` app's certificate.
-  - **Protection:** mode, paranoia level and a **rate limit per IP address**.
+  - **Protection:** mode, paranoia level, a **rate limit per IP address** and **stricter limits for paths**: add a row for each path (for example `/login`, 10 a minute, POST only).
   - **Reverse proxy:** response timeout, largest upload, headers sent to your app and to visitors, and compression.
   - **Advanced:** HTTPS, security headers, what to do if inspection fails, paths to skip, the request log and static file inspection.
   See the [site options](./configuration.md#sites) for what each one does.

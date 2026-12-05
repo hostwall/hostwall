@@ -57,6 +57,7 @@ func siteChanges(a, b config.Site) string {
 	add("request log", onOff(a.LogRequestsOn()), onOff(b.LogRequestsOn()))
 	add("inspect static files", onOff(a.InspectStatic), onOff(b.InspectStatic))
 	add("rate limit", perMinute(a.RateLimit), perMinute(b.RateLimit))
+	add("path rate limits", rateRules(a.RateLimits), rateRules(b.RateLimits))
 	add("host header", a.HostHeader, b.HostHeader)
 	add("verify app certificate", onOff(!a.TLSSkipVerify), onOff(!b.TLSSkipVerify))
 	add("timeout", seconds(a.Timeout), seconds(b.Timeout))
@@ -68,6 +69,18 @@ func siteChanges(a, b config.Site) string {
 		return "no changes"
 	}
 	return strings.Join(out, ", ")
+}
+
+func rateRules(rs []config.RateLimitRule) string {
+	var out []string
+	for _, r := range rs {
+		m := ""
+		if len(r.Methods) > 0 {
+			m = strings.Join(r.Methods, ",") + " "
+		}
+		out = append(out, fmt.Sprintf("%s%s %d/%s", m, r.Path, r.Requests, r.Per))
+	}
+	return strings.Join(out, "; ")
 }
 
 func perMinute(n int) string {

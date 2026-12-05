@@ -90,7 +90,7 @@ func TestRateLimit(t *testing.T) {
 }
 
 func TestRateLimiterWindow(t *testing.T) {
-	l := &rateLimiter{limit: 2}
+	l := &rateLimiter{limit: 2, window: 60}
 	now := time.Unix(6000, 0)
 	for i := 1; i <= 3; i++ {
 		if got := l.hit("a", now); got != i {

@@ -4,6 +4,10 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **Rate limits for paths** (`rate_limits`): stricter limits for a login page, an API or any other path, per second, minute or hour, optionally for some methods only. The most specific path wins, and each is counted per IP address on top of the site-wide limit. Edit them on the site page too.
+
 ## [0.2.0] - 2026-12-05
 
 The first public release.
