@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -race ./...
+      - name: Build
+        run: go build -trimpath ./cmd/hostwall
+
+  # Builds a release snapshot and installs it with scripts/install.sh on a
+  # real Linux machine with systemd, then checks that attacks are blocked.
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Shellcheck the install script
+        run: shellcheck scripts/install.sh
+      - name: Verify the systemd unit
+        run: systemd-analyze verify packaging/systemd/hostwall.service || true
+      - name: Build a release snapshot
+        uses: goreleaser/goreleaser-action@v6
+        with:
+          version: "~> v2"
+          args: release --snapshot --clean --skip=sign --skip=before
+      - name: Serve the snapshot
+        run: |
+          version=$(ls dist/hostwall_*_linux_amd64.tar.gz | sed -E 's/.*hostwall_(.*)_linux_amd64.tar.gz/\1/')
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          (cd dist && python3 -m http.server 8000 >/dev/null 2>&1 &)
+          sleep 1
+      - name: Run the install script
+        run: HOSTWALL_BASE_URL=http://127.0.0.1:8000 HOSTWALL_VERSION="v$VERSION" sh scripts/install.sh
+      - name: Check the service
+        run: |
+          systemctl is-active hostwall
+          sudo grep -q '^password: ' /var/lib/hostwall/initial-admin.txt
+          curl -fsS -k https://127.0.0.1:9443/api/state
+      - name: Protect a site and block an attack
+        run: |
+          mkdir -p /tmp/app && echo hello > /tmp/app/index.html
+          (cd /tmp/app && python3 -m http.server 3000 >/dev/null 2>&1 &)
+          sudo hostwall site add app.test --upstream 127.0.0.1:3000 --mode block --tls off
+          sleep 4
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: app.test' http://127.0.0.1/)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: app.test' "http://127.0.0.1/?id=1'%20OR%20'1'='1")" = 403
+          sudo hostwall status
+          sudo hostwall logs
+      - name: Re-run the installer (upgrade path)
+        run: HOSTWALL_BASE_URL=http://127.0.0.1:8000 HOSTWALL_VERSION="v$VERSION" sh scripts/install.sh && systemctl is-active hostwall
+      - name: Service log
+        if: always()
+        run: sudo journalctl -u hostwall --no-pager | tail -n 100
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t hostwall:ci .
+      - name: Run it
+        run: |
+          docker run -d --name hw -p 127.0.0.1:9443:9443 -v hwdata:/var/lib/hostwall hostwall:ci
+          for i in $(seq 1 20); do curl -fsS -k https://127.0.0.1:9443/api/state && break; sleep 1; done
+          curl -fsS -k https://127.0.0.1:9443/api/state
+          docker logs hw 2>&1 | grep "Initial password"
+      - name: Container log
+        if: always()
+        run: docker logs hw
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v6
+        with:
+          version: latest
+
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

@@ -1,0 +1,45 @@
+# Example hostwall configuration (v0.1).
+# Everything here can also be done in the dashboard. Copy to
+# /etc/hostwall/hostwall.yaml, then run `hostwall validate` and `hostwall reload`.
+# Unknown keys are rejected, so typos are caught by `hostwall validate`.
+
+server:
+  http: ":80"                   # "off" disables
+  https: ":443"                 # "off" disables
+  dashboard: "127.0.0.1:9443"   # localhost only by default; use an SSH tunnel or set 0.0.0.0:9443
+  # dashboard_tls: true         # self-signed HTTPS for the dashboard (default true)
+  # metrics: "127.0.0.1:9180"   # Prometheus /metrics; empty disables
+  data_dir: /var/lib/hostwall
+  # trusted_proxies: [cloudflare]  # CIDRs, "private" or "cloudflare": read the real client IP from X-Forwarded-For
+  # body_inspect_limit: 1MB     # request bodies are inspected up to this size
+  # event_retention_days: 30
+  # request_log: true          # record every request for the Requests page
+  # request_log_days: 3         # 1 to 90
+
+tls:
+  email: admin@example.com      # for Let's Encrypt expiry notices
+  # staging: true               # use Let's Encrypt staging while testing
+
+defaults:
+  mode: monitor                 # monitor | block | off. Start in monitor mode, switch to block when quiet.
+  paranoia: 1                   # OWASP CRS paranoia level 1-4
+  fail: open                    # open: keep serving if inspection fails; closed: block
+  headers: basic                # security headers: basic | strict | off
+
+sites:
+  - domain: example.com
+    aliases: [www.example.com]
+    upstream: http://localhost:3000
+    mode: block
+
+  - domain: api.example.com
+    upstream: http://10.0.0.5:8080
+    paranoia: 2
+    headers: strict
+    # skip_paths: [/healthz]    # passed to the app without inspection
+    # inspect_static: false     # also inspect .css/.js/.png... requests
+    # log_requests: true        # record this site's requests
+    # tls: off                  # serve plain HTTP only (e.g. behind another TLS terminator)
+
+# Coming in later releases (see ROADMAP.md): rate limits, bot rules, geo blocking,
+# app presets, load balancing across several upstreams, alerts, OpenAPI validation.

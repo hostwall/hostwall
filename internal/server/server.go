@@ -1,0 +1,542 @@
+// Package server wires hostwall together: configuration, storage, the WAF,
+// the proxy listeners, automatic HTTPS, the dashboard and live reload.
+package server
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/hostwall/hostwall/internal/auth"
+	"github.com/hostwall/hostwall/internal/config"
+	"github.com/hostwall/hostwall/internal/dashboard"
+	"github.com/hostwall/hostwall/internal/proxy"
+	"github.com/hostwall/hostwall/internal/recorder"
+	"github.com/hostwall/hostwall/internal/storage"
+	"github.com/hostwall/hostwall/internal/tlsmgr"
+	"github.com/hostwall/hostwall/internal/waf"
+)
+
+// Options configure Run.
+type Options struct {
+	ConfigPath string
+	DataDir    string // overrides server.data_dir when set
+	Version    string
+	Log        *slog.Logger
+}
+
+// Server is a running hostwall instance.
+type Server struct {
+	opts      Options
+	log       *slog.Logger
+	db        *storage.DB
+	rec       *recorder.Recorder
+	certs     *tlsmgr.Manager
+	handler   *proxy.Handler
+	transport *http.Transport
+	startedAt time.Time
+
+	reloadMu sync.Mutex // serialises reloads
+
+	mu             sync.RWMutex // guards the fields below
+	cfg            *config.Config
+	sites          []config.Site
+	tlsSites       map[string]bool
+	lastReload     time.Time
+	reloadError    string
+	wafBuild       time.Duration
+	cfgModTime     time.Time
+	cfgVersion     int64
+	requestLog     bool
+	requestLogDays int
+}
+
+// LoadConfig loads the config file and applies a data-dir override.
+func LoadConfig(path, dataDir string) (*config.Config, error) {
+	cfg, err := config.Load(path)
+	if err != nil {
+		return nil, err
+	}
+	if dataDir != "" {
+		cfg.Server.DataDir = dataDir
+	}
+	return cfg, nil
+}
+
+// Run starts hostwall and blocks until ctx is cancelled or a listener fails.
+func Run(ctx context.Context, o Options) error {
+	log := o.Log
+	cfg, err := LoadConfig(o.ConfigPath, o.DataDir)
+	if err != nil {
+		return err
+	}
+	db, err := storage.Open(cfg.Server.DataDir)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	s := &Server{opts: o, log: log, db: db, cfg: cfg, startedAt: time.Now(), transport: proxy.NewTransport()}
+	s.cfgModTime = modTime(cfg.Path)
+	s.cfgVersion, _ = db.ConfigVersion(ctx)
+	s.rec = recorder.New(db, log)
+	recCtx, stopRec := context.WithCancel(context.Background())
+	recDone := make(chan struct{})
+	go func() { s.rec.Run(recCtx); close(recDone) }()
+	defer func() { stopRec(); <-recDone }()
+
+	if cfg.Server.HTTPS != "off" {
+		s.certs = tlsmgr.New(cfg.Server.DataDir, cfg.TLS, log)
+	}
+
+	if cfg.Path != "" {
+		log.Info("loaded config", "path", cfg.Path)
+	} else {
+		log.Info("no config file found, using defaults", "looked_for", o.ConfigPath)
+	}
+	log.Info("data directory", "path", cfg.Server.DataDir)
+
+	table, err := s.build(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	s.handler = proxy.NewHandler(table, s.rec, log)
+	s.manageCerts(ctx, table)
+
+	if err := s.ensureAdmin(ctx); err != nil {
+		return err
+	}
+
+	servers, err := s.listen(cfg)
+	if err != nil {
+		return err
+	}
+
+	errc := make(chan error, len(servers))
+	for _, srv := range servers {
+		go func(srv *listener) {
+			if err := srv.serve(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errc <- fmt.Errorf("%s listener: %w", srv.name, err)
+			}
+		}(srv)
+	}
+	go s.watch(ctx)
+	// Lets `hostwall upgrade` confirm the new version came up.
+	_ = db.SetSetting(ctx, storage.KeyRunning, o.Version+" "+time.Now().UTC().Format(time.RFC3339))
+
+	var runErr error
+	select {
+	case <-ctx.Done():
+		log.Info("shutting down")
+	case runErr = <-errc:
+		log.Error("stopping", "err", runErr)
+	}
+	shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	for _, srv := range servers {
+		_ = srv.srv.Shutdown(shutCtx)
+	}
+	return runErr
+}
+
+// build compiles the WAF and routing table for cfg plus dashboard sites.
+func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, error) {
+	sites, warnings, err := s.db.AllSites(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range warnings {
+		s.log.Warn(w)
+	}
+	exceptions, err := s.db.Exceptions(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	rules := make([]waf.SiteRules, 0, len(sites))
+	for _, st := range sites {
+		rules = append(rules, waf.SiteRules{Domain: st.Domain, Paranoia: st.Paranoia})
+	}
+	engine, err := waf.New(rules, exceptions, int64(cfg.Server.BodyInspect))
+	if err != nil {
+		return nil, err
+	}
+	trusted, err := config.ParseTrustedProxies(cfg.Server.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
+	table, err := proxy.NewTable(sites, proxy.TableOptions{
+		Engine: engine, TrustedProxies: trusted, HTTPSAddr: cfg.Server.HTTPS,
+		Transport: s.transport, Recorder: s.rec, Log: s.log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	logOn, logDays := requestLogSettings(ctx, cfg, s.db)
+	s.rec.SetRequestLog(logOn)
+	tlsSites := map[string]bool{}
+	for _, d := range table.TLSDomains() {
+		tlsSites[d] = true
+	}
+	siteTLS := map[string]bool{}
+	for _, st := range sites {
+		siteTLS[st.Domain] = tlsSites[st.Domain]
+	}
+
+	s.mu.Lock()
+	s.cfg = cfg
+	s.sites = sites
+	s.tlsSites = siteTLS
+	s.wafBuild = engine.BuildTime
+	s.requestLog, s.requestLogDays = logOn, logDays
+	s.lastReload = time.Now()
+	s.reloadError = ""
+	s.mu.Unlock()
+	s.log.Info("configuration applied", "sites", len(sites), "exceptions", len(exceptions), "waf_compile", engine.BuildTime.Round(time.Millisecond))
+	return table, nil
+}
+
+// requestLogSettings returns whether the request log is on and how many
+// days it keeps: the dashboard's setting if one was saved, else the file's.
+func requestLogSettings(ctx context.Context, cfg *config.Config, db *storage.DB) (bool, int) {
+	on, days := *cfg.Server.RequestLog, cfg.Server.RequestLogDays
+	if v, err := db.Setting(ctx, storage.KeyRequestLog); err == nil && v != "" {
+		on = v == "true"
+	}
+	if v, err := db.Setting(ctx, storage.KeyRequestLogDays); err == nil && v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= 90 {
+			days = n
+		}
+	}
+	return on, days
+}
+
+// Reload re-reads the config file and database and swaps in the result.
+// On error the running configuration stays in place.
+func (s *Server) Reload(ctx context.Context) error {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+	s.mu.RLock()
+	path, dataDir := s.cfg.Path, s.cfg.Server.DataDir
+	old := s.cfg
+	s.mu.RUnlock()
+	if path == "" {
+		path = s.opts.ConfigPath
+	}
+	// Read the version before building so a change made during the build
+	// still triggers another reload from the watcher.
+	ver, verErr := s.db.ConfigVersion(ctx)
+	cfg, err := LoadConfig(path, s.opts.DataDir)
+	if err == nil && cfg.Server.DataDir != dataDir {
+		err = errors.New("server.data_dir changed; restart hostwall to use a new data directory")
+	}
+	var table *proxy.Table
+	if err == nil {
+		table, err = s.build(ctx, cfg)
+	}
+	if err != nil {
+		s.mu.Lock()
+		s.reloadError = err.Error()
+		s.mu.Unlock()
+		s.log.Error("reload failed; keeping the previous configuration", "err", err)
+		return err
+	}
+	if listenersChanged(old, cfg) {
+		s.log.Warn("listener or TLS settings changed; restart hostwall to apply them")
+	}
+	s.handler.Swap(table)
+	s.manageCerts(ctx, table)
+	s.mu.Lock()
+	s.cfgModTime = modTime(cfg.Path)
+	if verErr == nil {
+		s.cfgVersion = ver
+	}
+	s.mu.Unlock()
+	return nil
+}
+
+func listenersChanged(a, b *config.Config) bool {
+	return a.Server.HTTP != b.Server.HTTP || a.Server.HTTPS != b.Server.HTTPS ||
+		a.Server.Dashboard != b.Server.Dashboard || a.Server.Metrics != b.Server.Metrics ||
+		*a.Server.DashboardTLS != *b.Server.DashboardTLS || !reflect.DeepEqual(a.TLS, b.TLS)
+}
+
+func (s *Server) manageCerts(ctx context.Context, t *proxy.Table) {
+	if s.certs != nil {
+		s.certs.Manage(context.WithoutCancel(ctx), t.TLSDomains())
+	}
+}
+
+// Snapshot implements dashboard.Backend.
+func (s *Server) Snapshot() dashboard.Snapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return dashboard.Snapshot{
+		Config: s.cfg, Sites: s.sites, TLSSites: s.tlsSites, StartedAt: s.startedAt,
+		LastReload: s.lastReload, ReloadError: s.reloadError, WAFBuild: s.wafBuild,
+		RequestLog: s.requestLog, RequestLogDays: s.requestLogDays,
+	}
+}
+
+// Certs implements dashboard.Backend.
+func (s *Server) Certs() *tlsmgr.Manager { return s.certs }
+
+// watch reloads when the config file or the database config version
+// changes (for example after `hostwall reload` or a CLI edit), writes a
+// heartbeat, and prunes old data.
+func (s *Server) watch(ctx context.Context) {
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	var lastBeat, lastPrune time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-tick.C:
+			s.mu.RLock()
+			path, mod, ver, days, reqDays := s.cfg.Path, s.cfgModTime, s.cfgVersion, s.cfg.Server.EventRetention, s.requestLogDays
+			s.mu.RUnlock()
+			if path == "" {
+				path = s.opts.ConfigPath
+			}
+			newVer, err := s.db.ConfigVersion(ctx)
+			if err != nil {
+				continue
+			}
+			newMod := modTime(path)
+			if newVer != ver || !newMod.Equal(mod) {
+				s.mu.Lock()
+				s.cfgVersion = newVer
+				s.cfgModTime = newMod
+				s.mu.Unlock()
+				s.log.Info("configuration change detected, reloading")
+				_ = s.Reload(ctx)
+			}
+			if now.Sub(lastBeat) >= 10*time.Second {
+				lastBeat = now
+				_ = s.db.SetSetting(ctx, storage.KeyHeartbeat, now.UTC().Format(time.RFC3339))
+			}
+			if now.Sub(lastPrune) >= time.Hour {
+				lastPrune = now
+				if err := s.db.Prune(ctx, days, reqDays); err != nil {
+					s.log.Warn("pruning old events failed", "err", err)
+				}
+			}
+		}
+	}
+}
+
+// ensureAdmin creates the "admin" account with a random password on first
+// start and prints the credentials. Until that password is changed, every
+// start prints it again (it's also kept in initial-admin.txt, readable only
+// by the service user).
+func (s *Server) ensureAdmin(ctx context.Context) error {
+	n, err := s.db.UserCount(ctx)
+	if err != nil {
+		return err
+	}
+	file := filepath.Join(s.dataDir(), InitialAdminFile)
+	var password string
+	if n == 0 {
+		password = auth.InitialPassword()
+		hash, err := auth.HashPassword(password)
+		if err != nil {
+			return err
+		}
+		if err := s.db.ResetUser(ctx, AdminUser, hash); err != nil {
+			return err
+		}
+		if err := WriteInitialAdmin(s.dataDir(), password); err != nil {
+			s.log.Warn("could not write the initial password file", "err", err)
+		}
+		s.log.Info("admin account created", "username", AdminUser)
+	} else {
+		u, err := s.db.UserByEmail(ctx, AdminUser)
+		if err != nil || !u.MustChange {
+			return nil
+		}
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return nil
+		}
+		password = initialPasswordFrom(string(b))
+		if password == "" {
+			return nil
+		}
+	}
+	printCredentials(s.dashboardURL(), password)
+	return nil
+}
+
+// AdminUser is the account created on first start.
+const AdminUser = "admin"
+
+// InitialAdminFile holds the generated password until it's changed.
+const InitialAdminFile = "initial-admin.txt"
+
+// WriteInitialAdmin stores the generated credentials for the operator.
+func WriteInitialAdmin(dataDir, password string) error {
+	text := fmt.Sprintf("username: %s\npassword: %s\n\nSign in to the hostwall dashboard and choose a new password.\nThis file is deleted when you do.\n", AdminUser, password)
+	return os.WriteFile(filepath.Join(dataDir, InitialAdminFile), []byte(text), 0o600)
+}
+
+func initialPasswordFrom(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if v, ok := strings.CutPrefix(line, "password: "); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func printCredentials(url, password string) {
+	fmt.Fprintf(os.Stderr, "\n"+
+		"[HostWall] Dashboard:          %s\n"+
+		"[HostWall] Initial username:   %s\n"+
+		"[HostWall] Initial password:   %s\n"+
+		"[HostWall] You'll choose a new password when you first sign in.\n\n", url, AdminUser, password)
+}
+
+func (s *Server) dataDir() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.cfg.Server.DataDir
+}
+
+func (s *Server) dashboardURL() string {
+	s.mu.RLock()
+	c := s.cfg.Server
+	s.mu.RUnlock()
+	if c.Dashboard == "off" {
+		return "(dashboard is off)"
+	}
+	host, port, _ := net.SplitHostPort(c.Dashboard)
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "<this-server-ip>"
+	}
+	scheme := "http"
+	if *c.DashboardTLS {
+		scheme = "https"
+	}
+	return scheme + "://" + net.JoinHostPort(host, port)
+}
+
+func (s *Server) onPasswordChanged() {
+	_ = os.Remove(filepath.Join(s.dataDir(), InitialAdminFile))
+}
+
+func modTime(path string) time.Time {
+	if path == "" {
+		return time.Time{}
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return fi.ModTime()
+}
+
+// ---------- listeners ----------
+
+type listener struct {
+	name  string
+	srv   *http.Server
+	ln    net.Listener
+	serve func() error
+}
+
+func newHTTPServer(h http.Handler, log *slog.Logger) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelDebug),
+	}
+}
+
+// listen binds every configured port up front so errors (port in use,
+// permission denied) are reported before anything starts.
+func (s *Server) listen(cfg *config.Config) ([]*listener, error) {
+	var out []*listener
+	closeAll := func() {
+		for _, l := range out {
+			l.ln.Close()
+		}
+	}
+	add := func(name, addr string, h http.Handler, tc *tls.Config) error {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			return fmt.Errorf("%s listener on %s: %w", name, addr, err)
+		}
+		srv := newHTTPServer(h, s.log)
+		l := &listener{name: name, srv: srv, ln: ln}
+		if tc != nil {
+			srv.TLSConfig = tc
+			l.serve = func() error { return srv.ServeTLS(ln, "", "") }
+		} else {
+			l.serve = func() error { return srv.Serve(ln) }
+		}
+		out = append(out, l)
+		s.log.Info("listening", "name", name, "addr", ln.Addr().String(), "tls", tc != nil)
+		return nil
+	}
+
+	if cfg.Server.HTTP != "off" {
+		var h http.Handler = s.handler
+		if s.certs != nil {
+			h = s.certs.HTTPChallengeHandler(s.handler)
+		}
+		if err := add("http", cfg.Server.HTTP, h, nil); err != nil {
+			closeAll()
+			return nil, err
+		}
+	}
+	if cfg.Server.HTTPS != "off" {
+		if err := add("https", cfg.Server.HTTPS, s.handler, s.certs.TLSConfig()); err != nil {
+			closeAll()
+			return nil, err
+		}
+	}
+	if cfg.Server.Dashboard != "off" {
+		dash := dashboard.New(dashboard.Options{
+			DB: s.db, Backend: s, Log: s.log, Version: s.opts.Version,
+			SecureCookies: *cfg.Server.DashboardTLS, OnPasswordChanged: s.onPasswordChanged,
+		})
+		var tc *tls.Config
+		if *cfg.Server.DashboardTLS {
+			cert, err := dashboardCert(cfg.Server.DataDir, cfg.Server.Dashboard)
+			if err != nil {
+				closeAll()
+				return nil, err
+			}
+			tc = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		}
+		if err := add("dashboard", cfg.Server.Dashboard, dash, tc); err != nil {
+			closeAll()
+			return nil, err
+		}
+	}
+	if cfg.Server.Metrics != "" {
+		mux := http.NewServeMux()
+		mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+			s.rec.WriteMetrics(w, s.opts.Version)
+		})
+		if err := add("metrics", cfg.Server.Metrics, mux, nil); err != nil {
+			closeAll()
+			return nil, err
+		}
+	}
+	return out, nil
+}

@@ -1,0 +1,31 @@
+title: "[Q&A] "
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for asking! Please check the [docs](https://github.com/hostwall/hostwall/tree/main/docs), especially [Troubleshooting](https://github.com/hostwall/hostwall/blob/main/docs/troubleshooting.md) and the [FAQ](https://github.com/hostwall/hostwall/blob/main/docs/faq.md), first.
+        Found a bug? [Open an issue](https://github.com/hostwall/hostwall/issues/new/choose) instead. Security problem? Report it [privately](https://github.com/hostwall/hostwall/security/advisories/new).
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What are you trying to do, and what happened?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: hostwall version
+      description: Output of `hostwall version`
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options: [Install script, Docker, Manual binary, Built from source, Windows, macOS, Other]
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant config and log lines
+      description: From `/etc/hostwall/hostwall.yaml` and `journalctl -u hostwall`. Remove secrets, tokens and private domains first.
+      render: yaml

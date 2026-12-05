@@ -1,0 +1,111 @@
+# Features
+
+Every feature HostWall plans to ship, which phase it lands in, and what the main alternatives offer. **Every HostWall feature is free.**
+
+**Key:** ✅ included · 💰 paid edition only · ➖ not offered · ? unclear. Phase numbers refer to the [roadmap](../ROADMAP.md).
+
+Competitor data comes from public docs and reviews as of December 2026 and may be out of date. SafeLine doesn't publish which features are Pro-only, so its column shows only whether a feature exists. ⚠️ marks features that are hard to build well.
+
+## 1. Attack detection
+
+| Feature | SafeLine | BunkerWeb | open-appsec | CrowdSec | HostWall |
+| --- | --- | --- | --- | --- | --- |
+| SQLi, XSS, command injection, CRLF, XXE, SSRF, path traversal, LDAP/XPath | ✅ semantic | ✅ CRS | ✅ ML | ✅ CRS | Phase 1: CRS + libinjection |
+| Semantic analysis engine | ✅ closed | ➖ | ➖ | ➖ | Phase 3, open ⚠️ |
+| Machine-learning anomaly scoring | ➖ | ➖ | ✅ | ➖ | Phase 4, optional ⚠️ |
+| CVE virtual patches | ? | via CRS | ✅ | ✅ | Phase 3, open feed |
+| Monitor-only / learning mode | ? | ✅ | ✅ | ✅ | Phase 1, default for new sites |
+| Custom rules | ✅ | ✅ | ✅ | ✅ | Phase 1 rules, Phase 2 visual builder |
+| Rule packs per application | ? | ➖ | ➖ | ✅ collections | Phase 2: WordPress, Magento, Laravel, Next.js, API |
+
+## 2. Bots, floods and access control
+
+| Feature | SafeLine | BunkerWeb | open-appsec | CrowdSec | HostWall |
+| --- | --- | --- | --- | --- | --- |
+| Rate limiting | ✅ | ✅ | ✅ | ✅ | Phase 2 |
+| HTTP flood (layer 7 DDoS) protection | ✅ | 💰 | ? | ✅ | Phase 2 |
+| "I'm under attack" switch | ? | ➖ | ➖ | ➖ | Phase 2 |
+| Bot challenge | ✅ | ✅ | 💰 | ➖ | Phase 2: proof-of-work, Turnstile, hCaptcha |
+| Verified good bots and AI-crawler control | partial | partial | ✅ | partial | Phase 2 |
+| Fake-bot detection by IP | ? | ✅ rDNS | ? | ✅ | Phase 2 from published bot IP ranges |
+| IP / country / ASN / rDNS / user-agent / URL lists, greylist | ✅ | ✅ | ✅ | ✅ | Phase 2 |
+| Threat-intelligence IP feeds | ✅ (better in Pro) | ✅ | ? | ✅ | Phase 2: cloud-ip-ranges, DNS blocklists, CrowdSec lists |
+| Automatic ban for bad behaviour | ? | ✅ | ✅ | ✅ | Phase 2 |
+| Password gate in front of a site | ✅ | ✅ | ➖ | ➖ | Phase 2 |
+| SSO (OpenID Connect) in front of a site | ? | 💰 | ➖ | ➖ | Phase 3 |
+| Waiting room | ✅ | ➖ | ➖ | ➖ | Phase 4 |
+| Dynamic HTML/JS protection | ✅ | ➖ | ➖ | ➖ | Phase 4, optional ⚠️ |
+| Open-proxy / reverse-scan detection | ➖ | ✅ | ➖ | ➖ | Phase 4 |
+
+## 3. API and TLS
+
+| Feature | SafeLine | BunkerWeb | open-appsec | HostWall |
+| --- | --- | --- | --- | --- |
+| Automatic Let's Encrypt (HTTP challenge) | ✅ | ✅ | ➖ | Phase 1, zero config |
+| DNS challenge and wildcard certificates | ? | ✅ | ➖ | Phase 2 |
+| Custom certificates | ✅ | ✅ | ✅ | Phase 2 |
+| Security headers (HSTS, CSP, frame options, cookie flags) | ? | ✅ | ➖ | Phase 1 presets |
+| CORS | ? | ✅ | ➖ | Phase 2 |
+| Mutual TLS (client certificates) | ? | ✅ | ? | Phase 3 |
+| OpenAPI schema validation | ? | 💰 | 💰 | Phase 4 |
+
+## 4. Proxy
+
+| Feature | SafeLine | BunkerWeb | HostWall |
+| --- | --- | --- | --- |
+| Several sites, reverse proxy, WebSocket, HTTP/2 | ✅ | ✅ | Phase 1 |
+| Real client IP behind CDNs and proxies | ✅ | ✅ | Phase 1 (trusts CDN ranges from cloud-ip-ranges) |
+| Compression (gzip, Brotli) | ? | ✅ | Phase 1 gzip, Phase 2 Brotli |
+| Load balancing with health checks | ✅ | 💰 | Phase 2 |
+| HTTP/3 | ? | ✅ | Phase 2 |
+| Redirects, custom block and error pages | ? | ✅ (custom pages 💰) | Phase 2 |
+| Caching | ? | 💰 | Phase 3 |
+| TCP/UDP stream mode | ➖ | ✅ | Phase 4 |
+| PHP-FPM | ➖ | ✅ | Phase 4 |
+
+## 5. Dashboard and operations
+
+| Feature | SafeLine | BunkerWeb | open-appsec | CrowdSec | HostWall |
+| --- | --- | --- | --- | --- | --- |
+| Web dashboard | ✅ | ✅ | cloud portal | cloud console | Phase 1, built in |
+| Guided first sign-in (initial password, first site) | ? | ✅ | ➖ | ➖ | Phase 1 |
+| "Why was this blocked?" + one-click allow | manual | manual | ? | ➖ | Phase 1 |
+| 2FA for the dashboard | ? | ✅ | ✅ | ✅ | Phase 1 |
+| Management API | ✅ | ✅ | ✅ | ✅ | Phase 1 |
+| Config as code (YAML) + live reload | ➖ | env vars | ✅ | ✅ | Phase 1 |
+| Prometheus metrics | ? | 💰 | ? | ✅ | Phase 1 |
+| One-file backup and restore | ? | ✅ | ➖ | ➖ | Phase 1 |
+| Signed upgrade with rollback | ➖ | ➖ | ➖ | ➖ | Phase 1 |
+| Users and roles, audit log | ? | 💰 | ✅ | ✅ | Phase 2 |
+| Alerts (Slack, Discord, Telegram, email, webhook) | ? | ✅ webhook | ? | ✅ | Phase 3 |
+| Reports (weekly email) | ? | 💰 | ? | ✅ | Phase 3 |
+| S3 backup | ? | 💰 | ➖ | ➖ | Phase 3 |
+| OpenTelemetry | ? | ➖ | ? | ? | Phase 3 |
+| AI management (MCP server) | ✅ | ➖ | ➖ | ➖ | Phase 3 |
+| Dashboard in several languages | ✅ (Chinese, English) | ✅ | ? | ✅ | Phase 3 |
+| Clustering | 💰 | Redis / Swarm | Kubernetes | ✅ | Phase 4, `hostwall join` |
+| Kubernetes ingress / Helm | ✅ ingress-nginx plugin | ✅ | ✅ | ✅ | Phase 4 |
+| Plugins | limited | ✅ Lua | ➖ | ✅ | Phase 4, sandboxed WASM |
+| Kong / Envoy / Traefik / nginx integration | Kong | ➖ | ✅ | ✅ | Phase 4 |
+| ClickHouse / PostgreSQL log storage | PostgreSQL | ✅ several databases | cloud | ➖ | Phase 4 |
+
+## 6. Platforms and packaging
+
+| | SafeLine | BunkerWeb | HostWall |
+| --- | --- | --- | --- |
+| Linux x86 / ARM | ✅ / ✅ | ✅ / ✅ | Phase 1 |
+| Windows, macOS | ➖ | ➖ | Phase 1 |
+| Docker | required | recommended | Phase 1, optional |
+| Install script / packages | script | packages | Phase 1 script, Phase 2 packages |
+| One-click VPS images, self-hosting templates | ? | ? | Phase 4 |
+
+## Benchmark
+
+The open benchmark (Phase 1 harness, Phase 3 public results) measures:
+
+- **Detection rate** on a public attack set (SQLi, XSS, RCE, traversal, SSRF, XXE, scanners, CVE exploits).
+- **False-positive rate** on clean traffic from real applications (WordPress, Magento, Laravel, APIs, file uploads, rich-text editors).
+- **Added latency** (p50 / p99) and **requests per second** per core.
+- **Memory** at idle and under load.
+
+Scripts and data sets are public so anyone can rerun them against HostWall and other WAFs. Contributions of anonymised clean traffic are especially welcome.

@@ -1,0 +1,99 @@
+# Repository labels. Sync with a labeler action (for example
+# crazy-max/ghaction-github-labeler) or create them by hand.
+
+# ---- Type ----
+- name: bug
+  color: "d73a4a"
+  description: Something doesn't work as documented
+- name: enhancement
+  color: "a2eeef"
+  description: New feature or improvement
+- name: docs
+  color: "0075ca"
+  description: Documentation
+- name: tests
+  color: "c5def5"
+  description: Tests and test tooling
+- name: refactor
+  color: "ededed"
+  description: Code change with no user-visible effect
+- name: security
+  color: "b60205"
+  description: Security hardening (report vulnerabilities privately, not in issues)
+
+# ---- Detection ----
+- name: detection
+  color: "5319e7"
+  description: WAF rules, CRS, detection quality
+- name: false-positive
+  color: "e99695"
+  description: A legitimate request was blocked
+- name: false-negative
+  color: "f9d0c4"
+  description: An attack was not detected
+
+# ---- Area ----
+- name: "area: proxy"
+  color: "bfd4f2"
+  description: Reverse proxy, routing, client IP, headers, compression
+- name: "area: waf"
+  color: "bfd4f2"
+  description: Coraza integration, exceptions, explanations
+- name: "area: tls"
+  color: "bfd4f2"
+  description: Automatic HTTPS and certificates
+- name: "area: dashboard"
+  color: "bfd4f2"
+  description: Web UI and its JSON API
+- name: "area: cli"
+  color: "bfd4f2"
+  description: hostwall commands
+- name: "area: config"
+  color: "bfd4f2"
+  description: YAML config, validation, reload
+- name: "area: storage"
+  color: "bfd4f2"
+  description: SQLite, events, stats, backup and restore
+- name: "area: packaging"
+  color: "bfd4f2"
+  description: Install script, systemd, Docker, releases, upgrade
+- name: "area: i18n"
+  color: "bfd4f2"
+  description: Translations
+
+# ---- Priority ----
+- name: "priority: critical"
+  color: "b60205"
+  description: Breaks protection or many installs; fix now
+- name: "priority: high"
+  color: "d93f0b"
+  description: Important for the next release
+- name: "priority: medium"
+  color: "fbca04"
+  description: Should be done soon
+- name: "priority: low"
+  color: "0e8a16"
+  description: Nice to have
+
+# ---- Status and community ----
+- name: triage
+  color: "ffffff"
+  description: Needs a maintainer to look at it
+- name: good first issue
+  color: "7057ff"
+  description: Small, well-described task for new contributors
+- name: help wanted
+  color: "008672"
+  description: Maintainers would welcome a pull request
+- name: needs info
+  color: "d4c5f9"
+  description: Waiting for more details from the reporter
+- name: duplicate
+  color: "cfd3d7"
+  description: Already reported
+- name: wontfix
+  color: "ffffff"
+  description: Not planned
+- name: question
+  color: "d876e3"
+  description: Better asked in Discussions

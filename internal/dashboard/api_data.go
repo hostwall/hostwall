@@ -1,0 +1,712 @@
+package dashboard
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hostwall/hostwall/internal/config"
+	"github.com/hostwall/hostwall/internal/storage"
+	"github.com/hostwall/hostwall/internal/tlsmgr"
+	"github.com/hostwall/hostwall/internal/waf"
+)
+
+// ---------- overview ----------
+
+func parseRange(s string) (time.Duration, time.Duration) {
+	switch s {
+	case "1h":
+		return time.Hour, time.Minute
+	case "7d":
+		return 7 * 24 * time.Hour, time.Hour
+	case "30d":
+		return 30 * 24 * time.Hour, 6 * time.Hour
+	default:
+		return 24 * time.Hour, 15 * time.Minute
+	}
+}
+
+func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	ctx := r.Context()
+	period, bucket := parseRange(r.URL.Query().Get("range"))
+	site := r.URL.Query().Get("site")
+	since := time.Now().Add(-period)
+
+	totals, err := s.o.DB.StatsTotals(ctx, site, since)
+	if err != nil {
+		s.internalError(w, "database error", err)
+		return
+	}
+	series, err := s.o.DB.StatsSeries(ctx, site, since, bucket)
+	if err != nil {
+		s.internalError(w, "database error", err)
+		return
+	}
+	// The same-length period just before this one, for "change vs previous".
+	before, err := s.o.DB.StatsTotals(ctx, site, since.Add(-period))
+	if err != nil {
+		s.internalError(w, "database error", err)
+		return
+	}
+	previous := storage.Totals{
+		Requests:  before.Requests - totals.Requests,
+		Blocked:   before.Blocked - totals.Blocked,
+		Monitored: before.Monitored - totals.Monitored,
+		Errors:    before.Errors - totals.Errors,
+	}
+	cats, _ := s.o.DB.TopEvents(ctx, "category", site, since, 6)
+	ips, _ := s.o.DB.TopEvents(ctx, "client_ip", site, since, 6)
+	paths, _ := s.o.DB.TopEvents(ctx, "uri", site, since, 6)
+	recent, _ := s.o.DB.Events(ctx, storage.EventFilter{Site: site, Limit: 8})
+
+	snap := s.o.Backend.Snapshot()
+	health := "ok"
+	var problems []string
+	if snap.ReloadError != "" {
+		health = "warning"
+		problems = append(problems, "The last configuration change failed: "+snap.ReloadError)
+	}
+	monitorSites, blockSites := 0, 0
+	for _, st := range snap.Sites {
+		switch st.Mode {
+		case config.ModeMonitor:
+			monitorSites++
+		case config.ModeBlock:
+			blockSites++
+		}
+	}
+	validCerts := 0
+	if certs := s.o.Backend.Certs(); certs != nil {
+		for _, c := range certs.All() {
+			if c.State == "valid" {
+				validCerts++
+			}
+			if c.State == "error" {
+				health = "warning"
+				problems = append(problems, fmt.Sprintf("HTTPS certificate for %s failed: %s", c.Domain, c.Error))
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"totals":         totals,
+		"series":         series,
+		"bucket_minutes": int(bucket / time.Minute),
+		"top_categories": nonNil(cats),
+		"top_ips":        nonNil(ips),
+		"top_paths":      nonNil(paths),
+		"recent":         nonNil(recent),
+		"sites":          len(snap.Sites),
+		"monitor_sites":  monitorSites,
+		"health":         health,
+		"problems":       problems,
+		"previous":       previous,
+		"checklist":      s.checklist(ctx, snap, blockSites, validCerts),
+	})
+}
+
+// checklist reports which getting-started steps a new install has done.
+func (s *Server) checklist(ctx context.Context, snap Snapshot, blockSites, validCerts int) map[string]any {
+	allTime, _ := s.o.DB.StatsTotals(ctx, "", time.Unix(0, 0))
+	anyEvent, _ := s.o.DB.Events(ctx, storage.EventFilter{Limit: 1})
+	httpsOn := snap.Config != nil && snap.Config.Server.HTTPS != "off" && snap.Config.Server.HTTPS != ""
+	return map[string]any{
+		"site_added":     len(snap.Sites) > 0,
+		"traffic_seen":   allTime.Requests > 0,
+		"https_listener": httpsOn,
+		"https_active":   validCerts > 0,
+		"attack_seen":    len(anyEvent) > 0,
+		"block_mode":     blockSites > 0,
+	}
+}
+
+func nonNil[T any](s []T) []T {
+	if s == nil {
+		return []T{}
+	}
+	return s
+}
+
+// ---------- sites ----------
+
+type siteView struct {
+	config.Site
+	Editable bool `json:"editable"` // all settings, and delete (dashboard sites)
+	// Configurable: protection settings can be changed here. For config-file
+	// sites they are stored as overrides; Locked lists what only the file sets.
+	Configurable bool            `json:"configurable"`
+	Locked       []string        `json:"locked"`
+	HTTPS        bool            `json:"https"`
+	Certs        []tlsmgr.Status `json:"certs"`
+	Stats        storage.Totals  `json:"stats_24h"`
+	// Series is hourly traffic over the last 24 hours, for a sparkline.
+	Series []storage.SeriesPoint `json:"series_24h"`
+}
+
+func (s *Server) handleSites(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	snap := s.o.Backend.Snapshot()
+	stats, err := s.o.DB.StatsBySite(r.Context(), time.Now().Add(-24*time.Hour))
+	if err != nil {
+		s.internalError(w, "database error", err)
+		return
+	}
+	certs := s.o.Backend.Certs()
+	out := make([]siteView, 0, len(snap.Sites))
+	for _, st := range snap.Sites {
+		v := siteView{Site: st, Editable: st.Source == config.SourceDashboard, Configurable: true, Locked: []string{},
+			HTTPS: snap.TLSSites[st.Domain], Stats: stats[st.Domain], Certs: []tlsmgr.Status{}}
+		if !v.Editable {
+			v.Locked = []string{"domain", "aliases", "upstream", "tls"}
+		}
+		v.SkipPaths = nonNil(v.SkipPaths)
+		v.Series, _ = s.o.DB.StatsSeries(r.Context(), st.Domain, time.Now().Add(-23*time.Hour), time.Hour)
+		v.Series = nonNil(v.Series)
+		if v.HTTPS && certs != nil {
+			for _, h := range st.Hosts() {
+				v.Certs = append(v.Certs, certs.Status(h))
+			}
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sites": out, "config_path": snap.Config.Path})
+}
+
+type siteInput struct {
+	Domain   string   `json:"domain"`
+	Aliases  []string `json:"aliases"`
+	Upstream []string `json:"upstream"`
+	Mode     string   `json:"mode"`
+	Paranoia int      `json:"paranoia"`
+	Fail     string   `json:"fail"`
+	TLS      string   `json:"tls"`
+	Headers  string   `json:"headers"`
+
+	Compress      *bool    `json:"compress"`
+	SkipPaths     []string `json:"skip_paths"`
+	InspectStatic bool     `json:"inspect_static"`
+	LogRequests   *bool    `json:"log_requests"`
+}
+
+func (in siteInput) site() config.Site {
+	var aliases []string
+	for _, a := range in.Aliases {
+		if strings.TrimSpace(a) != "" {
+			aliases = append(aliases, a)
+		}
+	}
+	var ups config.StringList
+	for _, u := range in.Upstream {
+		if strings.TrimSpace(u) != "" {
+			ups = append(ups, u)
+		}
+	}
+	skip := in.SkipPaths
+	if skip == nil {
+		skip = []string{}
+	}
+	return config.Site{Domain: in.Domain, Aliases: aliases, Upstream: ups, Mode: in.Mode, Paranoia: in.Paranoia,
+		Fail: in.Fail, TLS: in.TLS, Headers: in.Headers, Compress: in.Compress, SkipPaths: skip,
+		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, Source: config.SourceDashboard}
+}
+
+// saveSite validates a site against all others, stores it and reloads.
+func (s *Server) saveSite(w http.ResponseWriter, r *http.Request, site config.Site, replacing string) {
+	snap := s.o.Backend.Snapshot()
+	all := []config.Site{}
+	for _, st := range snap.Sites {
+		if st.Domain != replacing {
+			all = append(all, st)
+		}
+	}
+	all = append(all, site)
+	if err := config.ValidateSites(snap.Config, all); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	site = all[len(all)-1]
+	ctx := r.Context()
+	if replacing != "" && replacing != site.Domain {
+		writeError(w, http.StatusBadRequest, "the domain of a site can't be changed; add a new site instead")
+		return
+	}
+	if err := s.o.DB.SaveSite(ctx, site); err != nil {
+		s.internalError(w, "could not save site", err)
+		return
+	}
+	s.reloadAndRespond(w, ctx, map[string]any{"site": site})
+}
+
+func (s *Server) reloadAndRespond(w http.ResponseWriter, ctx context.Context, body map[string]any) {
+	_ = s.o.DB.BumpConfigVersion(ctx)
+	if err := s.o.Backend.Reload(ctx); err != nil {
+		writeError(w, http.StatusInternalServerError, "saved, but applying the change failed: "+err.Error())
+		return
+	}
+	body["ok"] = true
+	writeJSON(w, http.StatusOK, body)
+}
+
+func (s *Server) handleSiteCreate(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	var in siteInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	site := in.site()
+	for _, st := range s.o.Backend.Snapshot().Sites {
+		if strings.EqualFold(st.Domain, strings.TrimSpace(site.Domain)) {
+			writeError(w, http.StatusConflict, "a site for this domain already exists")
+			return
+		}
+	}
+	s.saveSite(w, r, site, "")
+}
+
+func (s *Server) findSite(domain string) (config.Site, bool) {
+	for _, st := range s.o.Backend.Snapshot().Sites {
+		if st.Domain == domain {
+			return st, true
+		}
+	}
+	return config.Site{}, false
+}
+
+func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	domain := r.PathValue("domain")
+	existing, ok := s.findSite(domain)
+	if !ok {
+		writeError(w, http.StatusNotFound, "site not found")
+		return
+	}
+	var in siteInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Domain == "" {
+		in.Domain = domain
+	}
+	if existing.Source != config.SourceDashboard {
+		s.saveOverride(w, r, domain, in)
+		return
+	}
+	s.saveSite(w, r, in.site(), domain)
+}
+
+// fileSite returns a config-file site as the file defines it, before any
+// dashboard overrides.
+func (s *Server) fileSite(domain string) (config.Site, bool) {
+	snap := s.o.Backend.Snapshot()
+	for _, st := range snap.Config.Sites {
+		if st.Domain == domain {
+			return st, true
+		}
+	}
+	return config.Site{}, false
+}
+
+// saveOverride stores the protection settings of a config-file site as a
+// dashboard override. The domain, aliases, upstream and TLS stay in the file.
+func (s *Server) saveOverride(w http.ResponseWriter, r *http.Request, domain string, in siteInput) {
+	base, ok := s.fileSite(domain)
+	if !ok {
+		writeError(w, http.StatusNotFound, "site not found in the config file")
+		return
+	}
+	want := in.site()
+	snap := s.o.Backend.Snapshot()
+	probe := want
+	probe.Aliases, probe.Upstream, probe.TLS = base.Aliases, base.Upstream, base.TLS
+	snap.Config.Normalize(&probe)
+	if (len(want.Upstream) > 0 && strings.Join(want.Upstream, ",") != strings.Join(base.Upstream, ",")) ||
+		(in.Aliases != nil && strings.Join(probe.Aliases, ",") != strings.Join(normList(want.Aliases), ",")) ||
+		(want.TLS != "" && strings.ToLower(want.TLS) != base.TLS) {
+		writeError(w, http.StatusConflict, "the domain, other names, app address and HTTPS of this site come from "+snap.Config.Path+"; change them there")
+		return
+	}
+	o := config.DiffOverride(base, want)
+	check := base
+	o.Apply(&check)
+	snap.Config.Normalize(&check)
+	if err := config.ValidateSite(&check); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.o.DB.SaveSiteOverride(r.Context(), domain, o); err != nil {
+		s.internalError(w, "could not save site", err)
+		return
+	}
+	s.reloadAndRespond(w, r.Context(), map[string]any{"site": check})
+}
+
+func normList(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		if v = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(v)), "."); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func (s *Server) handleSiteReset(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	domain := r.PathValue("domain")
+	if _, ok := s.fileSite(domain); !ok {
+		writeError(w, http.StatusNotFound, "no config-file site with this domain")
+		return
+	}
+	if err := s.o.DB.DeleteSiteOverride(r.Context(), domain); err != nil {
+		s.internalError(w, "could not reset site", err)
+		return
+	}
+	s.reloadAndRespond(w, r.Context(), map[string]any{})
+}
+
+func (s *Server) handleSiteDelete(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	domain := r.PathValue("domain")
+	existing, ok := s.findSite(domain)
+	if !ok {
+		writeError(w, http.StatusNotFound, "site not found")
+		return
+	}
+	if existing.Source != config.SourceDashboard {
+		writeError(w, http.StatusConflict, "this site is defined in the config file; remove it there")
+		return
+	}
+	if err := s.o.DB.DeleteSite(r.Context(), domain); err != nil {
+		s.internalError(w, "could not delete site", err)
+		return
+	}
+	s.reloadAndRespond(w, r.Context(), map[string]any{})
+}
+
+func (s *Server) handleSiteCheck(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	var in struct {
+		Domain   string `json:"domain"`
+		Upstream string `json:"upstream"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	defer cancel()
+	out := map[string]any{}
+	if d := strings.TrimSpace(strings.ToLower(in.Domain)); d != "" {
+		out["dns"] = checkDNS(ctx, d)
+	}
+	if in.Upstream != "" {
+		out["upstream"] = checkUpstream(ctx, in.Upstream)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type check struct {
+	OK        bool     `json:"ok"`
+	Warning   bool     `json:"warning"`
+	Message   string   `json:"message"`
+	Addresses []string `json:"addresses,omitempty"`
+}
+
+func checkDNS(ctx context.Context, domain string) check {
+	if !config.ValidHost(domain) {
+		return check{Message: "That isn't a valid domain name."}
+	}
+	if net.ParseIP(domain) != nil {
+		return check{OK: true, Message: "Using an IP address: no DNS needed (HTTPS certificates need a domain name)."}
+	}
+	addrs, err := net.DefaultResolver.LookupHost(ctx, domain)
+	if err != nil || len(addrs) == 0 {
+		return check{Warning: true, Message: "This domain doesn't resolve yet. Point an A/AAAA record at this server; HTTPS starts working once it does."}
+	}
+	local := map[string]bool{}
+	if ifaces, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range ifaces {
+			if ipn, ok := a.(*net.IPNet); ok {
+				local[ipn.IP.String()] = true
+			}
+		}
+	}
+	for _, a := range addrs {
+		if local[a] {
+			return check{OK: true, Addresses: addrs, Message: "The domain points to this server."}
+		}
+	}
+	return check{OK: true, Warning: true, Addresses: addrs,
+		Message: "The domain points to " + strings.Join(addrs, ", ") + ". That's fine if this server is behind NAT, a load balancer or a CDN; otherwise update the DNS record."}
+}
+
+func checkUpstream(ctx context.Context, raw string) check {
+	u, err := config.ParseUpstream(strings.TrimSpace(raw))
+	if err != nil {
+		return check{Message: err.Error()}
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	req.Header.Set("User-Agent", "hostwall-check")
+	resp, err := client.Do(req)
+	if err != nil {
+		return check{Message: "Can't reach " + u.Host + ": " + shortErr(err) + ". Check that the app is running and the address is right."}
+	}
+	resp.Body.Close()
+	return check{OK: true, Message: fmt.Sprintf("Your app answered (HTTP %d).", resp.StatusCode)}
+}
+
+func shortErr(err error) string {
+	msg := err.Error()
+	if i := strings.LastIndex(msg, ": "); i >= 0 {
+		msg = msg[i+2:]
+	}
+	return strings.TrimRight(msg, ".")
+}
+
+// ---------- events ----------
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	q := r.URL.Query()
+	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	f := storage.EventFilter{Site: q.Get("site"), Action: q.Get("action"), ClientIP: q.Get("ip"),
+		Search: strings.TrimSpace(q.Get("q")), BeforeID: before, Limit: limit}
+	if rng := q.Get("range"); rng != "" {
+		period, _ := parseRange(rng)
+		f.Since = time.Now().Add(-period)
+	}
+	var events []storage.Event
+	var next int64
+	var err error
+	if cat := strings.TrimSpace(q.Get("category")); cat != "" {
+		events, next, err = s.eventsInCategory(r.Context(), f, cat)
+	} else {
+		events, err = s.o.DB.Events(r.Context(), f)
+		if len(events) == limit {
+			next = events[len(events)-1].ID
+		}
+	}
+	if err != nil {
+		s.internalError(w, "database error", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": nonNil(events), "next_before": next})
+}
+
+// eventsInCategory returns events whose category is exactly cat. Storage has
+// no category filter, so it narrows with a text search for the category and
+// filters the batches here; the user's own search is applied to the results.
+func (s *Server) eventsInCategory(ctx context.Context, f storage.EventFilter, cat string) ([]storage.Event, int64, error) {
+	limit, search := f.Limit, strings.ToLower(f.Search)
+	f.Search, f.Limit = cat, 200
+	var out []storage.Event
+	for range 25 {
+		batch, err := s.o.DB.Events(ctx, f)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, e := range batch {
+			if !strings.EqualFold(e.Category, cat) || (search != "" && !eventMatches(e, search)) {
+				continue
+			}
+			out = append(out, e)
+			if len(out) == limit {
+				return out, e.ID, nil
+			}
+		}
+		if len(batch) < f.Limit {
+			return out, 0, nil
+		}
+		f.BeforeID = batch[len(batch)-1].ID
+	}
+	// Scanned enough rows for one request; the client can ask for more.
+	return out, f.BeforeID, nil
+}
+
+// eventMatches mirrors storage's text search; q is lowercase.
+func eventMatches(e storage.Event, q string) bool {
+	return strings.Contains(strings.ToLower(e.URI), q) || strings.Contains(strings.ToLower(e.UserAgent), q) ||
+		strings.Contains(strings.ToLower(e.Category), q) || strings.ToLower(e.ClientIP) == q
+}
+
+func (s *Server) loadEvent(w http.ResponseWriter, r *http.Request) (storage.Event, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid event id")
+		return storage.Event{}, false
+	}
+	e, err := s.o.DB.Event(r.Context(), id)
+	if errors.Is(err, storage.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "event not found (it may have been pruned)")
+		return e, false
+	}
+	if err != nil {
+		s.internalError(w, "database error", err)
+		return e, false
+	}
+	return e, true
+}
+
+func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	e, ok := s.loadEvent(w, r)
+	if !ok {
+		return
+	}
+	scopes := map[string]any{}
+	for _, sc := range []waf.ExceptionScope{waf.ScopeParam, waf.ScopeRulePath, waf.ScopeRuleSite} {
+		if ex, err := waf.ExceptionsFor(e, sc); err == nil {
+			scopes[string(sc)] = ex
+		}
+	}
+	existing, _ := s.o.DB.Exceptions(r.Context(), e.Site)
+	var related []storage.Exception
+	for _, x := range existing {
+		if x.EventID == e.ID {
+			related = append(related, x)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"event":       e,
+		"explanation": waf.Explain(e),
+		"curl":        curlFor(e),
+		"scopes":      scopes,
+		"exceptions":  nonNil(related),
+	})
+}
+
+func (s *Server) handleAllow(w http.ResponseWriter, r *http.Request, u storage.User) {
+	e, ok := s.loadEvent(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Scope string `json:"scope"`
+		Note  string `json:"note"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if _, ok := s.findSite(e.Site); !ok {
+		writeError(w, http.StatusConflict, "the site for this event no longer exists")
+		return
+	}
+	exceptions, err := waf.ExceptionsFor(e, waf.ExceptionScope(in.Scope))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var created []storage.Exception
+	for _, x := range exceptions {
+		x.Note = clip(in.Note, 200)
+		x.CreatedBy = u.Email
+		x.CreatedAt = time.Now()
+		id, err := s.o.DB.AddException(r.Context(), x)
+		if err != nil {
+			s.internalError(w, "could not save exception", err)
+			return
+		}
+		x.ID = id
+		created = append(created, x)
+	}
+	s.reloadAndRespond(w, r.Context(), map[string]any{"created": created})
+}
+
+func (s *Server) handleExceptions(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	list, err := s.o.DB.Exceptions(r.Context(), r.URL.Query().Get("site"))
+	if err != nil {
+		s.internalError(w, "database error", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"exceptions": nonNil(list)})
+}
+
+func (s *Server) handleExceptionDelete(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	if err := s.o.DB.DeleteException(r.Context(), id); errors.Is(err, storage.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "exception not found")
+		return
+	} else if err != nil {
+		s.internalError(w, "could not delete exception", err)
+		return
+	}
+	s.reloadAndRespond(w, r.Context(), map[string]any{})
+}
+
+// ---------- system ----------
+
+func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	snap := s.o.Backend.Snapshot()
+	c := snap.Config
+	var dbSize int64
+	if fi, err := os.Stat(s.o.DB.Path); err == nil {
+		dbSize = fi.Size()
+	}
+	var certs []tlsmgr.Status
+	if m := s.o.Backend.Certs(); m != nil {
+		certs = m.All()
+	}
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version":       s.o.Version,
+		"go":            runtime.Version(),
+		"os":            runtime.GOOS + "/" + runtime.GOARCH,
+		"started_at":    snap.StartedAt,
+		"last_reload":   snap.LastReload,
+		"reload_error":  snap.ReloadError,
+		"waf_build_ms":  snap.WAFBuild.Milliseconds(),
+		"config_path":   c.Path,
+		"data_dir":      c.Server.DataDir,
+		"database_size": dbSize,
+		"memory_mb":     float64(mem.Sys) / (1 << 20),
+		"listeners": map[string]string{
+			"http": c.Server.HTTP, "https": c.Server.HTTPS, "dashboard": c.Server.Dashboard, "metrics": c.Server.Metrics,
+		},
+		"defaults":        c.Defaults,
+		"trusted_proxies": nonNil(c.Server.TrustedProxies),
+		"certs":           nonNil(certs),
+	})
+}
+
+// ---------- helpers ----------
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func curlFor(e storage.Event) string {
+	scheme := e.Details.Scheme
+	if scheme == "" {
+		scheme = "https"
+	}
+	host := e.Details.Host
+	if host == "" {
+		host = e.Site
+	}
+	var b strings.Builder
+	b.WriteString("curl")
+	if e.Method != http.MethodGet {
+		b.WriteString(" -X " + shellQuote(e.Method))
+	}
+	b.WriteString(" " + shellQuote(scheme+"://"+host+e.URI))
+	for _, k := range []string{"User-Agent", "Content-Type", "Referer"} {
+		if v := e.Details.Headers[k]; v != "" {
+			b.WriteString(" -H " + shellQuote(k+": "+v))
+		}
+	}
+	return b.String()
+}

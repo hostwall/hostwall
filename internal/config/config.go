@@ -1,0 +1,509 @@
+// Package config loads, validates and normalises hostwall configuration.
+//
+// Configuration comes from two places that are merged at load time:
+//   - an optional YAML file (sites declared there are read-only in the dashboard),
+//   - sites created from the dashboard or CLI, stored in the database.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Modes a site can run in.
+const (
+	ModeMonitor = "monitor" // inspect and log, never block
+	ModeBlock   = "block"   // inspect and block attacks
+	ModeOff     = "off"     // proxy only, no inspection
+)
+
+// Site sources.
+const (
+	SourceFile      = "file"
+	SourceDashboard = "dashboard"
+)
+
+// Config is the whole hostwall configuration.
+type Config struct {
+	Server   Server       `yaml:"server" json:"server"`
+	TLS      TLS          `yaml:"tls" json:"tls"`
+	Defaults SiteDefaults `yaml:"defaults" json:"defaults"`
+	Sites    []Site       `yaml:"sites" json:"sites"`
+
+	// Path is the file the config was loaded from ("" if none).
+	Path string `yaml:"-" json:"path"`
+}
+
+// Server holds listener and storage settings.
+type Server struct {
+	HTTP           string   `yaml:"http" json:"http"`                       // ":80"; "off" disables
+	HTTPS          string   `yaml:"https" json:"https"`                     // ":443"; "off" disables
+	Dashboard      string   `yaml:"dashboard" json:"dashboard"`             // "127.0.0.1:9443"; "off" disables
+	DashboardTLS   *bool    `yaml:"dashboard_tls" json:"dashboard_tls"`     // self-signed HTTPS for the dashboard (default true)
+	Metrics        string   `yaml:"metrics" json:"metrics"`                 // Prometheus listener, e.g. "127.0.0.1:9180"; "" disables
+	DataDir        string   `yaml:"data_dir" json:"data_dir"`               // database, certificates
+	TrustedProxies []string `yaml:"trusted_proxies" json:"trusted_proxies"` // CIDRs, or "private", "cloudflare"
+	BodyInspect    ByteSize `yaml:"body_inspect_limit" json:"body_inspect_limit"`
+	EventRetention int      `yaml:"event_retention_days" json:"event_retention_days"`
+	RequestLog     *bool    `yaml:"request_log" json:"request_log"`           // keep a log of every request (default true)
+	RequestLogDays int      `yaml:"request_log_days" json:"request_log_days"` // how long to keep it (default 3)
+}
+
+// TLS holds automatic HTTPS settings.
+type TLS struct {
+	Email   string `yaml:"email" json:"email"`
+	Staging bool   `yaml:"staging" json:"staging"` // use Let's Encrypt staging (for testing)
+	CA      string `yaml:"ca" json:"ca"`           // custom ACME directory URL
+}
+
+// SiteDefaults apply to sites that don't set a value.
+type SiteDefaults struct {
+	Mode     string `yaml:"mode" json:"mode"`
+	Paranoia int    `yaml:"paranoia" json:"paranoia"`
+	Fail     string `yaml:"fail" json:"fail"`
+	Headers  string `yaml:"headers" json:"headers"`
+	Compress *bool  `yaml:"compress" json:"compress"` // gzip text responses (default true)
+}
+
+// Site is one protected website or API.
+type Site struct {
+	Domain   string     `yaml:"domain" json:"domain"`
+	Aliases  []string   `yaml:"aliases,omitempty" json:"aliases"`
+	Upstream StringList `yaml:"upstream" json:"upstream"`
+	Mode     string     `yaml:"mode,omitempty" json:"mode"`
+	Paranoia int        `yaml:"paranoia,omitempty" json:"paranoia"`
+	Fail     string     `yaml:"fail,omitempty" json:"fail"`                   // "open" or "closed"
+	TLS      string     `yaml:"tls,omitempty" json:"tls"`                     // "auto" or "off"
+	Headers  string     `yaml:"headers,omitempty" json:"headers"`             // "basic", "strict" or "off"
+	Compress *bool      `yaml:"compress,omitempty" json:"compress,omitempty"` // gzip text responses
+
+	// SkipPaths are path prefixes that are never inspected, e.g. "/healthz".
+	SkipPaths []string `yaml:"skip_paths,omitempty" json:"skip_paths"`
+	// InspectStatic inspects static files (images, CSS, JS) too. By default
+	// plain GET requests for them skip the WAF.
+	InspectStatic bool `yaml:"inspect_static,omitempty" json:"inspect_static"`
+	// LogRequests adds this site's requests to the request log (default true).
+	LogRequests *bool `yaml:"log_requests,omitempty" json:"log_requests,omitempty"`
+
+	Source string `yaml:"-" json:"source"`
+	// Overrides lists the settings changed in the dashboard for a site from
+	// the config file.
+	Overrides []string `yaml:"-" json:"overrides,omitempty"`
+}
+
+// LogRequestsOn reports whether the site's requests go to the request log.
+func (s Site) LogRequestsOn() bool { return s.LogRequests == nil || *s.LogRequests }
+
+// SkipInspection reports whether a cleaned URL path is under a skip path.
+func (s Site) SkipInspection(cleanPath string) bool {
+	for _, p := range s.SkipPaths {
+		if cleanPath == p || strings.HasPrefix(cleanPath, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// Hosts returns the primary domain and all aliases.
+func (s Site) Hosts() []string {
+	return append([]string{s.Domain}, s.Aliases...)
+}
+
+// StringList accepts either a single string or a list in YAML.
+type StringList []string
+
+// UnmarshalYAML implements yaml.Unmarshaler.
+func (l *StringList) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		*l = StringList{n.Value}
+		return nil
+	}
+	var list []string
+	if err := n.Decode(&list); err != nil {
+		return err
+	}
+	*l = list
+	return nil
+}
+
+// ByteSize accepts sizes like "1MB", "512KB" or a plain number of bytes.
+type ByteSize int64
+
+// UnmarshalYAML implements yaml.Unmarshaler.
+func (b *ByteSize) UnmarshalYAML(n *yaml.Node) error {
+	v, err := ParseByteSize(n.Value)
+	if err != nil {
+		return err
+	}
+	*b = ByteSize(v)
+	return nil
+}
+
+// ParseByteSize parses "10MB", "512KB", "1GB" or a number of bytes.
+func ParseByteSize(s string) (int64, error) {
+	s = strings.TrimSpace(strings.ToUpper(s))
+	mult := int64(1)
+	for _, u := range []struct {
+		suffix string
+		mult   int64
+	}{{"GB", 1 << 30}, {"MB", 1 << 20}, {"KB", 1 << 10}, {"B", 1}} {
+		if strings.HasSuffix(s, u.suffix) {
+			mult = u.mult
+			s = strings.TrimSpace(strings.TrimSuffix(s, u.suffix))
+			break
+		}
+	}
+	var n int64
+	if _, err := fmt.Sscanf(s, "%d", &n); err != nil || n < 0 {
+		return 0, fmt.Errorf("invalid size %q", s)
+	}
+	return n * mult, nil
+}
+
+// DefaultConfigPath is where hostwall looks for its config file.
+func DefaultConfigPath() string {
+	if p := os.Getenv("HOSTWALL_CONFIG"); p != "" {
+		return p
+	}
+	switch runtime.GOOS {
+	case "windows":
+		return filepath.Join(programData(), "hostwall", "hostwall.yaml")
+	case "darwin":
+		return "/usr/local/etc/hostwall/hostwall.yaml"
+	default:
+		return "/etc/hostwall/hostwall.yaml"
+	}
+}
+
+// DefaultDataDir is where hostwall stores its data.
+func DefaultDataDir() string {
+	if p := os.Getenv("HOSTWALL_DATA"); p != "" {
+		return p
+	}
+	switch runtime.GOOS {
+	case "windows":
+		return filepath.Join(programData(), "hostwall", "data")
+	case "darwin":
+		return "/usr/local/var/hostwall"
+	default:
+		return "/var/lib/hostwall"
+	}
+}
+
+func programData() string {
+	if p := os.Getenv("ProgramData"); p != "" {
+		return p
+	}
+	return `C:\ProgramData`
+}
+
+// Default returns a configuration with every default applied and no sites.
+func Default() *Config {
+	c := &Config{}
+	c.applyDefaults()
+	return c
+}
+
+// Load reads the YAML file at path. A missing file is not an error: the
+// defaults are returned and Path stays empty. Unknown keys are rejected so
+// typos fail loudly instead of silently weakening protection.
+func Load(path string) (*Config, error) {
+	c := &Config{}
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return nil, err
+	default:
+		dec := yaml.NewDecoder(bytes.NewReader(data))
+		dec.KnownFields(true)
+		if err := dec.Decode(c); err != nil && !errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		c.Path = path
+	}
+	c.applyDefaults()
+	for i := range c.Sites {
+		c.Sites[i].Source = SourceFile
+	}
+	if err := c.Validate(); err != nil {
+		if c.Path != "" {
+			return nil, fmt.Errorf("%s: %w", c.Path, err)
+		}
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *Config) applyDefaults() {
+	s := &c.Server
+	if s.HTTP == "" {
+		s.HTTP = ":80"
+	}
+	if s.HTTPS == "" {
+		s.HTTPS = ":443"
+	}
+	if s.Dashboard == "" {
+		s.Dashboard = "127.0.0.1:9443"
+		if v := os.Getenv("HOSTWALL_DASHBOARD"); v != "" { // set by the Docker image
+			s.Dashboard = v
+		}
+	}
+	if s.DashboardTLS == nil {
+		t := true
+		s.DashboardTLS = &t
+	}
+	if s.DataDir == "" {
+		s.DataDir = DefaultDataDir()
+	}
+	if s.BodyInspect == 0 {
+		s.BodyInspect = 1 << 20 // 1 MB inspected; larger bodies are inspected partially
+	}
+	if s.EventRetention == 0 {
+		s.EventRetention = 30
+	}
+	if s.RequestLog == nil {
+		t := true
+		s.RequestLog = &t
+	}
+	if s.RequestLogDays == 0 {
+		s.RequestLogDays = 3
+	}
+	d := &c.Defaults
+	d.Mode, d.Fail, d.Headers = lower(d.Mode), lower(d.Fail), lower(d.Headers)
+	if d.Mode == "" {
+		d.Mode = ModeMonitor
+	}
+	if d.Paranoia == 0 {
+		d.Paranoia = 1
+	}
+	if d.Fail == "" {
+		d.Fail = "open"
+	}
+	if d.Headers == "" {
+		d.Headers = "basic"
+	}
+	if d.Compress == nil {
+		t := true
+		d.Compress = &t
+	}
+}
+
+// CompressOn reports whether responses for the site are gzip-compressed.
+func (s Site) CompressOn() bool { return s.Compress == nil || *s.Compress }
+
+// Normalize fills a site's empty fields from the defaults and cleans values.
+func (c *Config) Normalize(s *Site) {
+	s.Domain = normHost(s.Domain)
+	for i, a := range s.Aliases {
+		s.Aliases[i] = normHost(a)
+	}
+	for i, u := range s.Upstream {
+		s.Upstream[i] = strings.TrimSpace(u)
+	}
+	s.Mode, s.Fail, s.Headers, s.TLS = lower(s.Mode), lower(s.Fail), lower(s.Headers), lower(s.TLS)
+	if s.Mode == "" {
+		s.Mode = c.Defaults.Mode
+	}
+	if s.Paranoia == 0 {
+		s.Paranoia = c.Defaults.Paranoia
+	}
+	if s.Fail == "" {
+		s.Fail = c.Defaults.Fail
+	}
+	if s.Headers == "" {
+		s.Headers = c.Defaults.Headers
+	}
+	if s.TLS == "" {
+		s.TLS = "auto"
+	}
+	if s.Compress == nil && c.Defaults.Compress != nil {
+		v := *c.Defaults.Compress
+		s.Compress = &v
+	}
+	s.SkipPaths = cleanSkipPaths(s.SkipPaths)
+}
+
+func cleanSkipPaths(in []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range in {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if !strings.HasPrefix(p, "/") {
+			p = "/" + p
+		}
+		p = path.Clean(p)
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func lower(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+func normHost(h string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(h)), ".")
+}
+
+var hostRe = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// ValidHost reports whether h is a valid hostname or IP address for a site.
+func ValidHost(h string) bool {
+	if net.ParseIP(h) != nil {
+		return true
+	}
+	return len(h) <= 253 && hostRe.MatchString(h)
+}
+
+// Validate checks the server settings and every site.
+func (c *Config) Validate() error {
+	var errs []error
+	for _, l := range []struct{ name, addr string }{
+		{"server.http", c.Server.HTTP}, {"server.https", c.Server.HTTPS}, {"server.dashboard", c.Server.Dashboard},
+	} {
+		if l.addr == "off" {
+			continue
+		}
+		if _, _, err := net.SplitHostPort(l.addr); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %q is not host:port", l.name, l.addr))
+		}
+	}
+	if c.Server.Metrics != "" {
+		if _, _, err := net.SplitHostPort(c.Server.Metrics); err != nil {
+			errs = append(errs, fmt.Errorf("server.metrics: %q is not host:port", c.Server.Metrics))
+		}
+	}
+	if _, err := ParseTrustedProxies(c.Server.TrustedProxies); err != nil {
+		errs = append(errs, fmt.Errorf("server.trusted_proxies: %w", err))
+	}
+	if c.Server.EventRetention < 1 || c.Server.EventRetention > 3650 {
+		errs = append(errs, fmt.Errorf("server.event_retention_days must be between 1 and 3650, not %d", c.Server.EventRetention))
+	}
+	if c.Server.RequestLogDays < 1 || c.Server.RequestLogDays > 90 {
+		errs = append(errs, fmt.Errorf("server.request_log_days must be between 1 and 90, not %d", c.Server.RequestLogDays))
+	}
+	if c.Server.BodyInspect < 1024 {
+		errs = append(errs, fmt.Errorf("server.body_inspect_limit must be at least 1KB"))
+	}
+	if err := validateSiteFields(c.Defaults); err != nil {
+		errs = append(errs, fmt.Errorf("defaults: %w", err))
+	}
+	if err := ValidateSites(c, c.Sites); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// ValidateSites normalises and checks a list of sites, including that no
+// hostname is used twice.
+func ValidateSites(c *Config, sites []Site) error {
+	var errs []error
+	seen := map[string]string{}
+	for i := range sites {
+		s := &sites[i]
+		c.Normalize(s)
+		if err := ValidateSite(s); err != nil {
+			errs = append(errs, fmt.Errorf("site %q: %w", s.Domain, err))
+			continue
+		}
+		for _, h := range s.Hosts() {
+			if other, ok := seen[h]; ok {
+				errs = append(errs, fmt.Errorf("site %q: hostname %q is already used by site %q", s.Domain, h, other))
+			}
+			seen[h] = s.Domain
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ValidateSite checks one normalised site.
+func ValidateSite(s *Site) error {
+	if s.Domain == "" {
+		return errors.New("domain is required")
+	}
+	for _, h := range s.Hosts() {
+		if !ValidHost(h) {
+			return fmt.Errorf("%q is not a valid hostname", h)
+		}
+	}
+	if len(s.Upstream) == 0 {
+		return errors.New("upstream is required")
+	}
+	for _, u := range s.Upstream {
+		if _, err := ParseUpstream(u); err != nil {
+			return err
+		}
+	}
+	if s.TLS != "auto" && s.TLS != "off" {
+		return fmt.Errorf("tls must be auto or off, not %q", s.TLS)
+	}
+	if len(s.SkipPaths) > 50 {
+		return errors.New("skip_paths can have at most 50 entries")
+	}
+	for _, p := range s.SkipPaths {
+		if p == "/" {
+			return errors.New(`skip_paths can't contain "/" (that skips everything; use mode: off instead)`)
+		}
+		if strings.ContainsAny(p, "*?#") || len(p) > 200 {
+			return fmt.Errorf("skip path %q must be a plain path prefix such as /healthz", p)
+		}
+	}
+	return validateSiteFields(SiteDefaults{Mode: s.Mode, Paranoia: s.Paranoia, Fail: s.Fail, Headers: s.Headers})
+}
+
+func validateSiteFields(f SiteDefaults) error {
+	switch f.Mode {
+	case ModeMonitor, ModeBlock, ModeOff:
+	default:
+		return fmt.Errorf("mode must be monitor, block or off, not %q", f.Mode)
+	}
+	if f.Paranoia < 1 || f.Paranoia > 4 {
+		return fmt.Errorf("paranoia must be 1 to 4, not %d", f.Paranoia)
+	}
+	if f.Fail != "open" && f.Fail != "closed" {
+		return fmt.Errorf("fail must be open or closed, not %q", f.Fail)
+	}
+	switch f.Headers {
+	case "basic", "strict", "off":
+	default:
+		return fmt.Errorf("headers must be basic, strict or off, not %q", f.Headers)
+	}
+	return nil
+}
+
+// ParseUpstream turns "localhost:3000", "http://10.0.0.5:8080" or
+// "https://app.internal" into a URL. A missing scheme means http.
+func ParseUpstream(s string) (*url.URL, error) {
+	raw := s
+	if !strings.Contains(s, "://") {
+		s = "http://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return nil, fmt.Errorf("upstream %q is not a valid address", raw)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, fmt.Errorf("upstream %q must use http or https", raw)
+	}
+	if u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return nil, fmt.Errorf("upstream %q must not contain a query, fragment or credentials", raw)
+	}
+	return u, nil
+}

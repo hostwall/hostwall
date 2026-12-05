@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hostwall: Research &amp; Plan for an Open-Source Self-Hosted WAF</title>
+<style>
+:root{
+  --bg:#f7f7f5;--card:#ffffff;--text:#1b1d21;--muted:#5d6470;--line:#e3e4e8;
+  --accent:#1f6feb;--accent-soft:#e8f0fe;--good:#1a7f37;--warn:#b45309;--bad:#b42318;--hl:#fff8e1;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#0f1115;--card:#171a21;--text:#e7e9ee;--muted:#9aa3b2;--line:#2a2f3a;
+  --accent:#5b9dff;--accent-soft:#16233a;--good:#4ac26b;--warn:#f0a63a;--bad:#ff6b5e;--hl:#2a2410;}
+}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text)}
+header{padding:48px 24px 32px;border-bottom:1px solid var(--line);background:var(--card)}
+header .wrap{max-width:1180px;margin:0 auto}
+h1{font-size:34px;line-height:1.2;margin:0 0 8px;letter-spacing:-.02em}
+h1 span{color:var(--accent)}
+.sub{color:var(--muted);font-size:17px;max-width:820px;margin:0}
+.meta{margin-top:14px;color:var(--muted);font-size:13px}
+nav{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+nav .wrap{max-width:1180px;margin:0 auto;display:flex;gap:4px;overflow-x:auto;padding:8px 24px}
+nav a{white-space:nowrap;color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:6px;font-size:14px}
+nav a:hover{background:var(--accent-soft);color:var(--accent)}
+main{max-width:1180px;margin:0 auto;padding:24px}
+section{margin:0 0 40px;scroll-margin-top:60px}
+h2{font-size:24px;margin:8px 0 6px;letter-spacing:-.01em}
+h3{font-size:17px;margin:22px 0 8px}
+p.lead{color:var(--muted);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 20px;margin:12px 0}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);margin-right:6px}
+.pill.rec{background:#dcfce7;color:#166534}
+@media (prefers-color-scheme:dark){.pill.rec{background:#12301d;color:#4ac26b}}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--card);margin:12px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{background:var(--bg);font-weight:600;position:sticky;top:0}
+tr:last-child td{border-bottom:none}
+td.hw,th.hw{background:var(--hl);font-weight:500}
+ul.pc{margin:6px 0 0;padding-left:20px}
+.pros li::marker{content:"+ ";color:var(--good);font-weight:700}
+.cons li::marker{content:"− ";color:var(--bad);font-weight:700}
+.y{color:var(--good);font-weight:700}.p{color:var(--warn);font-weight:700}.n{color:var(--muted)}.q{color:var(--muted)}
+.hard{color:var(--bad);font-size:12px;font-weight:600}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:14px;overflow-x:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+.callout{border-left:4px solid var(--accent);background:var(--accent-soft);padding:12px 16px;border-radius:0 8px 8px 0;margin:14px 0}
+.legend{font-size:13px;color:var(--muted)}
+footer{max-width:1180px;margin:0 auto;padding:24px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}
+a{color:var(--accent)}
+ol li,ul li{margin:3px 0}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1><span>hostwall</span>: an open-source, self-hosted WAF</h1>
+  <p class="sub">Research and plan: how SafeLine and similar WAFs are built, the options for building hostwall with pros and cons, and how it compares on deployment, hosting cost and features.</p>
+  <p class="meta">Prepared December 2026 · Figures for other products are approximate, from public docs; check them before quoting publicly.</p>
+</div></header>
+
+<nav><div class="wrap">
+  <a href="#summary">Summary</a><a href="#approaches">Build options</a><a href="#detection">Detection</a>
+  <a href="#others">How others work</a><a href="#why">Why others don't</a><a href="#stack">Recommended stack</a>
+  <a href="#deploy">Deployment</a><a href="#cost">Hosting cost</a><a href="#features">Feature coverage</a>
+  <a href="#roadmap">Roadmap</a><a href="#growth">Becoming #1</a><a href="#sources">Sources</a>
+</div></nav>
+
+<main>
+
+<section id="summary">
+  <h2>Summary</h2>
+  <div class="grid">
+    <div class="card"><span class="pill">Goal</span><p>Be the #1 self-hosted WAF: <b>fast, scalable, easy to use, 100% open source</b>, with nothing locked behind a paid edition.</p></div>
+    <div class="card"><span class="pill rec">Recommendation</span><p><b>One Go program</b> (proxy + WAF + dashboard) using <b>Coraza + OWASP CRS</b>, certmagic for automatic HTTPS, built-in SQLite, and your own semantic engine and bot/IP data.</p></div>
+    <div class="card"><span class="pill">Pitch</span><p>“SafeLine's ease of use, CrowdSec's intelligence and Anubis's simplicity, fully open, in one binary.”</p></div>
+  </div>
+  <div class="callout"><b>The gap:</b> nobody ships a single-binary WAF that has a full dashboard, a fully open detection engine, built-in bot and IP intelligence, and proof-of-work challenges. That gap exists because of where the others started and how they make money, not for technical reasons.</div>
+</section>
+
+<section id="approaches">
+  <h2>Options for building the core</h2>
+  <p class="lead">Five ways to build hostwall, with pros and cons.</p>
+  <div class="grid">
+    <div class="card"><span class="pill rec">Recommended</span><h3>A. Your own Go program + Coraza</h3>
+      <p>Your own reverse proxy in Go, using Coraza as the rule engine, with the dashboard built in.</p>
+      <ul class="pc pros"><li>One file to install (<code>hostwall run</code>), Docker optional</li><li>OWASP CRS rules on day one</li><li>Automatic HTTPS (certmagic)</li><li>Builds for Linux, Windows, Mac, ARM</li><li>&lt;100 MB RAM vs ~1 GB for SafeLine</li></ul>
+      <ul class="pc cons"><li>You build and maintain the proxy features yourself</li><li>Go's garbage collector: fine up to roughly 10k requests/s per core, short of nginx at extreme scale</li></ul></div>
+    <div class="card"><span class="pill">SafeLine's design</span><h3>B. nginx/OpenResty + separate control plane</h3>
+      <ul class="pc pros"><li>nginx is proven, very fast, familiar</li><li>Lua makes custom logic easy</li></ul>
+      <ul class="pc cons"><li>Several parts → Docker Compose, as heavy as SafeLine</li><li>ModSecurity retired by Trustwave in 2024 (now with OWASP)</li><li>Hard to stand out from SafeLine, BunkerWeb, open-appsec</li></ul></div>
+    <div class="card"><span class="pill">Fastest start</span><h3>C. Built on Caddy</h3>
+      <p>A custom Caddy build with coraza-caddy + your plugins and dashboard.</p>
+      <ul class="pc pros"><li>Fastest route to a working demo</li><li>HTTP/3, automatic HTTPS, mature proxy for free</li></ul>
+      <ul class="pc cons"><li>Feels like “Caddy with extras”</li><li>Tied to Caddy's plugin interfaces and config model</li></ul></div>
+    <div class="card"><span class="pill">Performance</span><h3>D. Rust + Pingora</h3>
+      <ul class="pc pros"><li>Best performance and memory safety</li><li>“Built like Cloudflare” marketing</li></ul>
+      <ul class="pc cons"><li>No mature rule engine in Rust; months to write CRS support</li><li>Slower to develop, fewer contributors</li></ul></div>
+    <div class="card"><span class="pill">Not for the core</span><h3>E. Node.js / TypeScript</h3>
+      <ul class="pc pros"><li>Your current toolchain</li><li>Fine for the dashboard and SDK</li></ul>
+      <ul class="pc cons"><li>Too slow on the proxy's hot path</li><li>No CRS engine; people distrust a WAF written in Node</li></ul></div>
+  </div>
+  <div class="callout">Pragmatic path: start with <b>C</b> for a demo in weeks if speed matters, but keep your code in separate packages so moving to <b>A</b> is cheap. Otherwise go straight to <b>A</b>.</div>
+</section>
+
+<section id="detection">
+  <h2>Detection methods (combine them)</h2>
+  <div class="tbl"><table>
+    <tr><th>Method</th><th>Pros</th><th>Cons</th></tr>
+    <tr><td><b>OWASP CRS rules</b> via Coraza</td><td>Industry standard, broad coverage, free</td><td>Too many false positives at high paranoia levels; needs tuning</td></tr>
+    <tr><td><b>Semantic analysis</b> (parsing SQL, JS, shell like SafeLine)</td><td>Few false positives, catches disguised attacks</td><td>Much more work; SafeLine's is closed so you build your own</td></tr>
+    <tr><td><b>Bot and IP reputation</b> (verified bot lists, cloud-ip-ranges)</td><td>Data only you have; very cheap to run</td><td>Doesn't catch injection attacks on its own</td></tr>
+    <tr><td><b>Rate limits + proof-of-work challenge</b></td><td>Stops scrapers and brute force without CAPTCHAs</td><td>Can annoy real users if tuned too aggressively</td></tr>
+    <tr><td><b>Machine-learning anomaly scoring</b></td><td>Good marketing; learns normal traffic per site</td><td>Hard to explain decisions, needs training data; do it last</td></tr>
+  </table></div>
+</section>
+
+<section id="others">
+  <h2>How SafeLine and similar products work</h2>
+  <h3>SafeLine (Chaitin Tech)</h3>
+<pre>Visitor ──► safeline-tengine  (nginx fork: proxy + HTTPS)
+                  │  sends every request over a private protocol
+                  ▼
+            safeline-detector ◄── semantic analysis engine (closed-source binary)
+                  │  verdict: allow / block
+                  ▼
+            your website
+Side containers: safeline-mgt (Go API + React UI), safeline-pg (PostgreSQL),
+                 safeline-luigi (logs/stats), safeline-fvm (config/rule versions),
+                 safeline-chaos (bot challenges, waiting room)</pre>
+  <p>Its strength is <b>semantic detection</b>: it parses payloads as SQL, JS or shell instead of matching regex, which gives few false positives. The dashboard is open, but the <b>detector ships as a closed binary</b>, and a paid Pro edition adds a better threat-IP database, location blocking, emergency rules, dynamic protection and scaling.</p>
+
+  <div class="tbl"><table>
+    <tr><th>Project</th><th>Proxy layer</th><th>Detection</th><th>Packaging</th><th>License / model</th></tr>
+    <tr><td><b>SafeLine</b></td><td>Tengine (nginx)</td><td>Semantic parsing (closed)</td><td>Docker, ~7 containers</td><td>Free + paid Pro</td></tr>
+    <tr><td><b>BunkerWeb</b></td><td>nginx + Lua</td><td>ModSecurity v3 + CRS, bad-bot lists, challenges</td><td>Docker / K8s, Python dashboard</td><td>AGPL + paid Pro</td></tr>
+    <tr><td><b>open-appsec</b> (Check Point)</td><td>Plugin for nginx, Kong, K8s ingress, Envoy</td><td>Machine learning + 2,800+ CVE signatures</td><td>Agent + local or cloud dashboard</td><td>Partly open + SaaS</td></tr>
+    <tr><td><b>Coraza</b> (OWASP)</td><td>Library (Caddy, Envoy WASM, Go)</td><td>CRS-compatible rules</td><td>Go library</td><td>Apache-2.0</td></tr>
+    <tr><td><b>ModSecurity v3</b></td><td>nginx / Apache module</td><td>Rule engine running CRS</td><td>C library</td><td>Apache-2.0; Trustwave support ended 2024</td></tr>
+    <tr><td><b>NAXSI</b></td><td>nginx module</td><td>Allowlist scoring</td><td>Compiled into nginx</td><td>GPL; original archived, forks continue</td></tr>
+    <tr><td><b>Janusec Gateway</b></td><td>Own Go proxy</td><td>Own rules + CC/DDoS limits</td><td>Go binary + PostgreSQL</td><td>Open core</td></tr>
+    <tr><td><b>CrowdSec</b></td><td>Bouncers for nginx, Traefik, etc.</td><td>Crowd-sourced IP reputation + AppSec (CRS + virtual patches)</td><td>Go agent</td><td>MIT + paid console</td></tr>
+    <tr><td><b>Anubis</b></td><td>Own Go proxy</td><td>Proof-of-work challenge vs AI scrapers</td><td>Single Go binary</td><td>MIT; grew very fast in 2025</td></tr>
+    <tr><td><b>Nemesida WAF</b></td><td>nginx module</td><td>Machine learning + signatures</td><td>Packages / Docker</td><td>Freemium</td></tr>
+    <tr><td><b>Wallarm</b></td><td>nginx module</td><td>libdetection (grammar-based)</td><td>Agent + cloud</td><td>Commercial, parts open</td></tr>
+    <tr><td><b>Cloudflare / AWS WAF</b></td><td>Their global edge</td><td>Managed rules + ML attack and bot scores</td><td>SaaS</td><td>Proprietary</td></tr>
+  </table></div>
+  <h3>Three patterns</h3>
+  <ol>
+    <li><b>nginx + detector service</b> (SafeLine, BunkerWeb, Nemesida, Wallarm): proven but heavy. A crowded space.</li>
+    <li><b>Plugin inside another proxy</b> (open-appsec, Coraza in Caddy/Envoy, ModSecurity): flexible, but not a product a beginner can run.</li>
+    <li><b>Single Go program</b> (Janusec, Anubis, CrowdSec agent): easiest to install. <b>hostwall goes here.</b></li>
+  </ol>
+</section>
+
+<section id="why">
+  <h2>Why others don't use the single-binary approach</h2>
+  <h3>1. They started before the building blocks existed</h3>
+  <div class="tbl"><table>
+    <tr><th>Project</th><th>Started</th><th>What was available then</th></tr>
+    <tr><td>ModSecurity</td><td>2002</td><td>Only C modules for Apache, later nginx. Go didn't exist.</td></tr>
+    <tr><td>NAXSI</td><td>2011</td><td>nginx was the standard</td></tr>
+    <tr><td>SafeLine (internal product)</td><td>~2017–2019</td><td>No Coraza yet; Tengine/nginx standard in China</td></tr>
+    <tr><td>BunkerWeb</td><td>2020</td><td>ModSecurity + nginx was the only mature open combination</td></tr>
+  </table></div>
+  <p>The pieces hostwall needs matured only recently: Coraza v3 (2023), OWASP CRS v4 (2024), certmagic, and HTTP/3 support in Go. A rewrite costs established projects years, so they add parts around nginx instead.</p>
+  <h3>2. Business models favour separate parts</h3>
+  <ul>
+    <li><b>SafeLine:</b> a separate closed detector protects their main technology.</li>
+    <li><b>open-appsec, CrowdSec, Wallarm:</b> the cloud console is what they sell.</li>
+    <li><b>BunkerWeb:</b> clustering, monitoring, load balancing and more are paid Pro plugins.</li>
+    <li><b>Enterprise buyers</b> expect Kubernetes and an external database, so small users get heavy setups too.</li>
+  </ul>
+  <h3>3. Real technical trade-offs, and how hostwall handles them</h3>
+  <div class="tbl"><table>
+    <tr><th>Concern</th><th>Why others pick nginx/C</th><th class="hw">hostwall's answer</th></tr>
+    <tr><td>Top-end speed</td><td>nginx in C is ~10–30% faster at extreme load</td><td class="hw">Fast pre-filter so most requests skip full checks; several nodes for big traffic; publish honest benchmarks</td></tr>
+    <tr><td>Garbage-collector pauses</td><td>No GC in C</td><td class="hw">Modern Go pauses are under 1 ms; reuse buffers, cap body sizes</td></tr>
+    <tr><td>Regex compatibility</td><td>CRS was written for PCRE</td><td class="hw">Coraza already handles most CRS rules; test the rest and keep a compatibility layer</td></tr>
+    <tr><td>Coraza vs ModSecurity speed</td><td>ModSecurity is mature C</td><td class="hw">Run CRS only on suspicious requests; contribute speed fixes upstream</td></tr>
+    <tr><td>SQLite at scale</td><td>Postgres / ClickHouse for huge logs</td><td class="hw">SQLite by default with rotation and sampling; ClickHouse/Postgres optional</td></tr>
+    <tr><td>Dashboard and proxy in one program</td><td>Separation limits damage if one part is hacked</td><td class="hw">Dashboard on its own port, localhost by default, two-factor login, can be disabled or run as a separate process</td></tr>
+  </table></div>
+  <h3>Proof it works</h3>
+  <p><b>Caddy</b> won over many small nginx users through one binary with automatic HTTPS. <b>Anubis</b>, <b>CrowdSec</b>, <b>Traefik</b> and <b>PocketBase</b> are all popular single-binary Go projects. <b>Coraza + Caddy</b> exists, but only as a do-it-yourself kit with no dashboard.</p>
+  <h3>Risks hostwall takes on</h3>
+  <ol>
+    <li>It will be compared with nginx on speed. Publish benchmarks early and honestly.</li>
+    <li>CRS on Coraza needs tuning; the semantic engine is the long-term investment.</li>
+    <li>A security product gets attacked: security audits, fuzz testing, signed releases and fast vulnerability fixes are needed from day one.</li>
+    <li>Fully open means income comes from hosting, support or commercial licenses, not closed features.</li>
+  </ol>
+</section>
+
+<section id="stack">
+  <h2>Recommended stack</h2>
+  <div class="tbl"><table>
+    <tr><th>Part</th><th>Choice</th><th>Why</th></tr>
+    <tr><td>Language</td><td><b>Go</b></td><td>Fast enough, builds to one file, large contributor pool</td></tr>
+    <tr><td>Proxy</td><td>Go's built-in proxy, tuned; HTTP/1.1, HTTP/2, HTTP/3, WebSockets</td><td>Full control of the request path</td></tr>
+    <tr><td>HTTPS</td><td>certmagic</td><td>Automatic Let's Encrypt, zero config</td></tr>
+    <tr><td>Rule engine</td><td>Coraza + OWASP CRS</td><td>Industry-standard rules on day one</td></tr>
+    <tr><td>Smart detection</td><td>Own semantic engine (SQL, JS, shell, path parsers)</td><td>Matches SafeLine's strength, but open</td></tr>
+    <tr><td>Bots and IPs</td><td>Verified bot lists + cloud-ip-ranges</td><td>Unique advantage</td></tr>
+    <tr><td>Challenges</td><td>Proof-of-work JS (no CAPTCHA)</td><td>Stops scrapers without annoying users</td></tr>
+    <tr><td>Storage</td><td>SQLite built in; optional PostgreSQL / ClickHouse</td><td>Nothing to install, but scales</td></tr>
+    <tr><td>Dashboard</td><td>React, embedded in the binary</td><td>One file to install</td></tr>
+  </table></div>
+  <h3>How requests are checked (fast path first)</h3>
+<pre>request ─► 1. skip-list: static files, verified bots, cached decisions     (~0 µs)
+        ─► 2. IP / bot reputation, rate limits                              (µs)
+        ─► 3. one-pass keyword scan: select, &lt;script, ../, ${ ...          (µs)
+        ─► 4. only if suspicious: semantic parsers ─► OWASP CRS (Coraza)    (ms)
+        ─► allow / challenge / block  ─► log + metrics</pre>
+  <h3>Scaling</h3>
+  <ul>
+    <li>Several nodes behind a load balancer; each node keeps no state, and the dashboard pushes config to all of them.</li>
+    <li>Live config reload with automatic rollback, no restarts.</li>
+    <li>Shared rate limits across nodes via Redis or node-to-node sync (optional).</li>
+    <li>Helm chart and ingress controller later.</li>
+  </ul>
+  <h3>License</h3>
+  <p><b>AGPL-3.0 (recommended):</b> fully open, stops clouds reselling it as a closed service, allows a commercial license later (Grafana and BunkerWeb use it). <b>Apache-2.0:</b> slightly faster adoption in companies, but anyone can make a closed fork.</p>
+</section>
+
+<section id="deploy">
+  <h2>Deployment comparison</h2>
+  <div class="tbl"><table>
+    <tr><th>Factor</th><th>SafeLine</th><th>BunkerWeb</th><th>open-appsec</th><th>nginx + ModSecurity</th><th>Caddy + Coraza</th><th>CrowdSec</th><th class="hw">hostwall (target)</th></tr>
+    <tr><td>Install method</td><td>Bash script + Docker Compose</td><td>Docker, packages, K8s</td><td>Agent + nginx/Kong, or Helm</td><td>Compile module, set up CRS by hand</td><td>xcaddy build + Caddyfile</td><td>Packages / Docker + bouncer</td><td class="hw">One command or one file</td></tr>
+    <tr><td>Docker required</td><td><b>Yes</b></td><td>Recommended</td><td>Mostly</td><td>No</td><td>No</td><td>No</td><td class="hw">No (optional)</td></tr>
+    <tr><td>Programs to run</td><td>~7 containers</td><td>3–4</td><td>2–3 + cloud portal</td><td>1–2</td><td>1</td><td>2+</td><td class="hw">1</td></tr>
+    <tr><td>Separate database</td><td>PostgreSQL</td><td>MariaDB/MySQL/Postgres/SQLite</td><td>Cloud or local</td><td>None</td><td>None</td><td>SQLite</td><td class="hw">None (built-in SQLite)</td></tr>
+    <tr><td>Minimum RAM</td><td>~1 GB</td><td>~512 MB–1 GB</td><td>~512 MB+</td><td>~128 MB</td><td>~64 MB</td><td>~100 MB</td><td class="hw">~64–128 MB</td></tr>
+    <tr><td>Disk</td><td>~5 GB+</td><td>~2 GB+</td><td>~1 GB+</td><td>Small</td><td>Small</td><td>Small</td><td class="hw">&lt;100 MB + logs</td></tr>
+    <tr><td>Linux x86 / ARM</td><td>✅ / ✅ (x86 needs SSSE3)</td><td>✅ / ✅</td><td>✅ / partial</td><td>✅ / ✅</td><td>✅ / ✅</td><td>✅ / ✅</td><td class="hw">✅ / ✅</td></tr>
+    <tr><td>Windows / macOS</td><td>❌</td><td>❌</td><td>❌</td><td>Painful</td><td>✅</td><td>✅ Windows</td><td class="hw">✅ / ✅</td></tr>
+    <tr><td>Raspberry Pi</td><td>Heavy</td><td>Heavy</td><td>❌</td><td>✅</td><td>✅</td><td>✅</td><td class="hw">✅</td></tr>
+    <tr><td>Dashboard</td><td>✅</td><td>✅</td><td>Cloud portal</td><td>❌</td><td>❌</td><td>Cloud console</td><td class="hw">✅ built in</td></tr>
+    <tr><td>HTTPS certificates</td><td>Let's Encrypt via UI</td><td>✅ automatic</td><td>Manual</td><td>Manual / certbot</td><td>✅ automatic</td><td>n/a</td><td class="hw">✅ zero config</td></tr>
+    <tr><td>Time to first protected site</td><td>~10–20 min</td><td>~15–30 min</td><td>~20–40 min</td><td>1–2 hours</td><td>~30 min</td><td>~15 min (no WAF UI)</td><td class="hw">Under 2 minutes</td></tr>
+  </table></div>
+
+  <h3>Running it day to day</h3>
+  <div class="tbl"><table>
+    <tr><th>Factor</th><th>SafeLine</th><th>BunkerWeb</th><th>open-appsec</th><th>nginx + ModSecurity</th><th class="hw">hostwall (target)</th></tr>
+    <tr><td>Upgrading</td><td>Script, pull images</td><td>Pull images / packages</td><td>Agent upgrade</td><td>Rebuild module</td><td class="hw"><code>hostwall upgrade</code>, signed, rolls back on failure</td></tr>
+    <tr><td>Config changes</td><td>Dashboard</td><td>Env vars / dashboard</td><td>Cloud / YAML</td><td>Edit files + reload</td><td class="hw">Dashboard, YAML or API; live reload</td></tr>
+    <tr><td>Backup</td><td>Postgres dump + files</td><td>DB dump + volumes</td><td>Cloud</td><td>Copy config</td><td class="hw">Copy one file / <code>hostwall backup</code></td></tr>
+    <tr><td>Moving servers</td><td>Hard</td><td>Medium</td><td>Medium</td><td>Medium</td><td class="hw">Copy file + folder</td></tr>
+    <tr><td>Several nodes for uptime</td><td>Pro / manual</td><td>Swarm / K8s</td><td>K8s</td><td>Manual</td><td class="hw"><code>hostwall join &lt;token&gt;</code></td></tr>
+    <tr><td>Kubernetes</td><td>Ingress-nginx plugin</td><td>✅</td><td>✅</td><td>ingress-nginx (being retired)</td><td class="hw">Helm chart + ingress (v0.4)</td></tr>
+    <tr><td>Logs and metrics</td><td>Built in</td><td>Built in (Prometheus is Pro)</td><td>Cloud</td><td>DIY</td><td class="hw">Built in + Prometheus + OpenTelemetry</td></tr>
+    <tr><td>Air-gapped (no internet)</td><td>Partial</td><td>✅</td><td>❌</td><td>✅</td><td class="hw">✅ offline rule bundles</td></tr>
+  </table></div>
+
+  <h3>Ways to deploy hostwall (all from one build)</h3>
+  <ol>
+    <li><code>curl -fsSL hostwall.io/install | sh</code>: installs the binary and a system service</li>
+    <li><code>docker run -p 80:80 -p 443:443 hostwall/hostwall</code>: one container</li>
+    <li>apt / yum / brew / winget / scoop packages</li>
+    <li>One-click VPS images: DigitalOcean, Hetzner, Vultr, Linode</li>
+    <li>Self-hosting platform templates: Coolify, CapRover, Dokploy, Unraid, TrueNAS, Portainer</li>
+    <li>Kubernetes: Helm chart and ingress controller</li>
+    <li>Cloud images: AWS AMI, GCP, Azure, Terraform module</li>
+    <li>Sidecar mode: next to an app on the same machine, using <code>localhost</code> as the upstream</li>
+  </ol>
+</section>
+
+<section id="cost">
+  <h2>Hosting cost</h2>
+  <div class="tbl"><table>
+    <tr><th>Setup</th><th>SafeLine / BunkerWeb</th><th class="hw">hostwall</th></tr>
+    <tr><td>Smallest working server</td><td>2 GB VPS (~$10–12/month)</td><td class="hw">512 MB VPS (~$4–5/month), or the app's own server</td></tr>
+    <tr><td>Small business (10 sites)</td><td>2–4 GB VPS</td><td class="hw">1 GB VPS</td></tr>
+    <tr><td>High traffic</td><td>Several large nodes + a database</td><td class="hw">Several small nodes, no shared database needed</td></tr>
+    <tr><td>vs managed WAF (Cloudflare Pro / AWS WAF)</td><td colspan="2">$20+/month per site or per-request billing → <b>hostwall: $0 software cost</b></td></tr>
+  </table></div>
+  <p>Trade-off: built-in SQLite handles roughly tens of millions of log rows. Very large setups add optional ClickHouse or PostgreSQL log storage.</p>
+</section>
+
+<section id="features">
+  <h2>Feature coverage</h2>
+  <p class="lead">Every feature found in SafeLine, BunkerWeb, open-appsec and CrowdSec, and when hostwall would ship it. All hostwall features are free; there is no Pro tier.</p>
+  <p class="legend"><span class="y">✅</span> included · <span class="p">💰</span> paid edition only · <span class="n">➖</span> not offered · <span class="q">?</span> unclear. SafeLine doesn't publish which features are Pro-only, so its column marks only whether a feature exists.</p>
+
+  <h3>1. Attack detection</h3>
+  <div class="tbl"><table>
+    <tr><th>Feature</th><th>SafeLine</th><th>BunkerWeb</th><th>open-appsec</th><th>CrowdSec</th><th class="hw">hostwall</th></tr>
+    <tr><td>SQLi, XSS, command injection, CRLF, XXE, SSRF, path traversal, LDAP/XPath</td><td class="y">✅ semantic</td><td class="y">✅ CRS</td><td class="y">✅ ML</td><td class="y">✅ CRS</td><td class="hw">v0.1 CRS + libinjection</td></tr>
+    <tr><td>Semantic analysis engine</td><td>✅ closed</td><td class="n">➖</td><td class="n">➖</td><td class="n">➖</td><td class="hw">v0.3, open <span class="hard">HARD</span></td></tr>
+    <tr><td>Machine-learning anomaly detection</td><td class="n">➖</td><td class="n">➖</td><td class="y">✅</td><td class="n">➖</td><td class="hw">v0.5, optional <span class="hard">HARD</span></td></tr>
+    <tr><td>Virtual patches for known CVEs</td><td class="q">?</td><td>via CRS</td><td class="y">✅ 2,800+</td><td class="y">✅</td><td class="hw">v0.3 open CVE rule feed</td></tr>
+    <tr><td>Monitor-only / learning mode</td><td class="q">?</td><td class="y">✅</td><td class="y">✅</td><td class="y">✅</td><td class="hw">v0.1 (default for new sites)</td></tr>
+    <tr><td>Custom rules</td><td class="y">✅</td><td class="y">✅</td><td class="y">✅</td><td class="y">✅</td><td class="hw">v0.1 rules + v0.2 visual builder</td></tr>
+  </table></div>
+
+  <h3>2. Bots, DDoS and access control</h3>
+  <div class="tbl"><table>
+    <tr><th>Feature</th><th>SafeLine</th><th>BunkerWeb</th><th>open-appsec</th><th>CrowdSec</th><th class="hw">hostwall</th></tr>
+    <tr><td>Rate limiting</td><td class="y">✅</td><td class="y">✅</td><td class="y">✅</td><td class="y">✅</td><td class="hw">v0.2</td></tr>
+    <tr><td>HTTP flood / anti-DDoS</td><td class="y">✅</td><td class="p">💰</td><td class="q">?</td><td class="y">✅</td><td class="hw">v0.2 free</td></tr>
+    <tr><td>Bot challenge</td><td class="y">✅</td><td class="y">✅ cookie, JS, CAPTCHA, Turnstile, hCaptcha</td><td class="p">💰</td><td class="n">➖</td><td class="hw">v0.2 proof-of-work + Turnstile/hCaptcha</td></tr>
+    <tr><td>Verified good-bot allowlist</td><td>partial</td><td>partial</td><td class="y">✅</td><td>partial</td><td class="hw">v0.2</td></tr>
+    <tr><td>Password gate in front of a site</td><td class="y">✅</td><td class="y">✅ basic auth</td><td class="n">➖</td><td class="n">➖</td><td class="hw">v0.2</td></tr>
+    <tr><td>Single sign-on (OIDC) in front of a site</td><td class="q">?</td><td class="p">💰</td><td class="n">➖</td><td class="n">➖</td><td class="hw">v0.3 free</td></tr>
+    <tr><td>Waiting room</td><td class="y">✅</td><td class="n">➖</td><td class="n">➖</td><td class="n">➖</td><td class="hw">v0.4</td></tr>
+    <tr><td>Dynamic protection (HTML/JS re-encrypted per visit)</td><td class="y">✅</td><td class="n">➖</td><td class="n">➖</td><td class="n">➖</td><td class="hw">v0.5 optional <span class="hard">HARD</span></td></tr>
+    <tr><td>IP / country / ASN / rDNS / user-agent / URL allow, block, greylist</td><td class="y">✅</td><td class="y">✅</td><td class="y">✅</td><td class="y">✅</td><td class="hw">v0.2</td></tr>
+    <tr><td>Threat-intel IP feeds</td><td>✅ public (Pro better)</td><td>✅ shared network + DNS blocklists</td><td class="q">?</td><td>✅ community</td><td class="hw">v0.2 cloud-ip-ranges + DNS blocklists + CrowdSec lists</td></tr>
+    <tr><td>Automatic ban for bad behaviour</td><td class="q">?</td><td class="y">✅</td><td class="y">✅</td><td class="y">✅</td><td class="hw">v0.2</td></tr>
+    <tr><td>Open-proxy / reverse-scan detection</td><td class="n">➖</td><td class="y">✅</td><td class="n">➖</td><td class="n">➖</td><td class="hw">v0.4</td></tr>
+  </table></div>
+
+  <h3>3. API and TLS</h3>
+  <div class="tbl"><table>
+    <tr><th>Feature</th><th>SafeLine</th><th>BunkerWeb</th><th>open-appsec</th><th class="hw">hostwall</th></tr>
+    <tr><td>OpenAPI schema validation</td><td class="q">?</td><td class="p">💰</td><td class="p">💰</td><td class="hw">v0.4 free</td></tr>
+    <tr><td>Let's Encrypt, HTTP check</td><td class="y">✅</td><td class="y">✅</td><td class="n">➖</td><td class="hw">v0.1 zero config</td></tr>
+    <tr><td>Let's Encrypt, DNS check + wildcard (~40 DNS providers)</td><td class="q">?</td><td class="y">✅</td><td class="n">➖</td><td class="hw">v0.2</td></tr>
+    <tr><td>Client certificates (mutual TLS)</td><td class="q">?</td><td class="y">✅</td><td class="q">?</td><td class="hw">v0.3</td></tr>
+    <tr><td>Security headers (HSTS, CSP, frame options, cookie flags)</td><td class="q">?</td><td class="y">✅</td><td class="n">➖</td><td class="hw">v0.1 presets</td></tr>
+    <tr><td>CORS</td><td class="q">?</td><td class="y">✅</td><td class="n">➖</td><td class="hw">v0.2</td></tr>
+  </table></div>
+
+  <h3>4. Proxy features</h3>
+  <div class="tbl"><table>
+    <tr><th>Feature</th><th>SafeLine</th><th>BunkerWeb</th><th class="hw">hostwall</th></tr>
+    <tr><td>Several sites, reverse proxy, WebSocket, HTTP/2</td><td class="y">✅</td><td class="y">✅</td><td class="hw">v0.1</td></tr>
+    <tr><td>HTTP/3</td><td class="q">?</td><td class="y">✅</td><td class="hw">v0.2</td></tr>
+    <tr><td>Load balancing across backends</td><td class="y">✅</td><td class="p">💰</td><td class="hw">v0.2 free</td></tr>
+    <tr><td>Caching</td><td class="q">?</td><td class="p">💰</td><td class="hw">v0.3 free</td></tr>
+    <tr><td>gzip / Brotli, redirects, custom error pages</td><td class="q">?</td><td>✅ (custom pages 💰)</td><td class="hw">v0.1–0.2 free</td></tr>
+    <tr><td>TCP/UDP stream mode</td><td class="n">➖</td><td class="y">✅</td><td class="hw">v0.4</td></tr>
+    <tr><td>Serve PHP apps directly (PHP-FPM)</td><td class="n">➖</td><td class="y">✅</td><td class="hw">v0.4</td></tr>
+  </table></div>
+
+  <h3>5. Management and operations</h3>
+  <div class="tbl"><table>
+    <tr><th>Feature</th><th>SafeLine</th><th>BunkerWeb</th><th>open-appsec</th><th>CrowdSec</th><th class="hw">hostwall</th></tr>
+    <tr><td>Web dashboard</td><td class="y">✅</td><td class="y">✅</td><td>cloud portal</td><td>cloud console</td><td class="hw">v0.1 built in</td></tr>
+    <tr><td>Management API</td><td class="y">✅</td><td class="y">✅</td><td class="y">✅</td><td class="y">✅</td><td class="hw">v0.1</td></tr>
+    <tr><td>Multiple users with roles</td><td class="q">?</td><td class="p">💰</td><td class="y">✅</td><td class="y">✅</td><td class="hw">v0.2 free</td></tr>
+    <tr><td>Monitoring / Prometheus</td><td class="q">?</td><td class="p">💰</td><td class="q">?</td><td class="y">✅</td><td class="hw">v0.1 free</td></tr>
+    <tr><td>Reports and alerts (webhook, Slack, email)</td><td class="q">?</td><td>💰 reports</td><td class="q">?</td><td class="y">✅</td><td class="hw">v0.3 free</td></tr>
+    <tr><td>Backup, including S3</td><td class="q">?</td><td>✅ local / 💰 S3</td><td class="n">➖</td><td class="n">➖</td><td class="hw">v0.1 one-file, v0.3 S3 free</td></tr>
+    <tr><td>Migration between servers</td><td class="q">?</td><td class="p">💰</td><td class="n">➖</td><td class="n">➖</td><td class="hw">Copy one file</td></tr>
+    <tr><td>AI management (MCP server)</td><td class="y">✅</td><td class="n">➖</td><td class="n">➖</td><td class="n">➖</td><td class="hw">v0.3</td></tr>
+    <tr><td>Kubernetes ingress</td><td>✅ ingress-nginx plugin</td><td class="y">✅</td><td class="y">✅</td><td class="y">✅</td><td class="hw">v0.4</td></tr>
+    <tr><td>Plugins for Kong / Envoy / Traefik / nginx</td><td>✅ Kong</td><td class="n">➖</td><td class="y">✅</td><td class="y">✅</td><td class="hw">v0.5 detection-API mode</td></tr>
+    <tr><td>Several nodes together</td><td>💰 Pro scaling</td><td>Redis / Swarm</td><td>K8s</td><td class="y">✅</td><td class="hw">v0.4 <code>hostwall join</code></td></tr>
+  </table></div>
+
+  <div class="callout"><b>Result:</b> the single-binary Go design covers every feature. Most of the list uses existing Go libraries. Three features are genuinely hard: the <b>semantic engine</b>, <b>dynamic HTML/JS encryption</b> and <b>ML detection</b>. hostwall's edge: everything free (load balancing, caching, anti-DDoS, SSO, OpenAPI validation, user roles, Prometheus, reports, S3 backup are paid in BunkerWeb; bot protection and OpenAPI validation are paid in open-appsec), built-in bot and IP data, one binary.</div>
+</section>
+
+<section id="roadmap">
+  <h2>Roadmap</h2>
+  <div class="tbl"><table>
+    <tr><th>Version</th><th>Scope</th></tr>
+    <tr><td><b>v0.1</b> (~4–6 weeks)</td><td>Proxy for several sites, automatic HTTPS, CRS + libinjection, monitor mode, attack log, dashboard, setup wizard, install script, Prometheus, one-file backup, security-header presets</td></tr>
+    <tr><td><b>v0.2</b></td><td>Bot and IP intelligence, rate limits, anti-DDoS, proof-of-work challenge, geo/ASN blocking, password gate, load balancing, HTTP/3, DNS certificates, user roles, visual rule builder, platform presets (WordPress, Magento, Laravel, Next.js)</td></tr>
+    <tr><td><b>v0.3</b></td><td>Semantic engine, CVE virtual patches, one-click false-positive fixes, alerts, SSO, mutual TLS, caching, S3 backup, MCP server, public benchmark</td></tr>
+    <tr><td><b>v0.4</b></td><td>Several nodes together, Helm chart and ingress, waiting room, OpenAPI validation, stream mode, PHP-FPM, ClickHouse logs, npm middleware</td></tr>
+    <tr><td><b>v0.5</b></td><td>ML anomaly scoring, dynamic HTML/JS protection, plugins for Kong / Envoy / Traefik / nginx</td></tr>
+  </table></div>
+</section>
+
+<section id="growth">
+  <h2>Becoming #1</h2>
+  <ol>
+    <li><b>Install in 60 seconds</b>, with a setup wizard and monitor mode by default.</li>
+    <li><b>Open detection benchmark:</b> a public test set of attack and normal requests, with scores for every WAF. SafeLine grew partly this way.</li>
+    <li><b>“Fully open” message:</b> the only WAF where you can read every line of the detection engine.</li>
+    <li><b>Publish performance benchmarks</b> against SafeLine, BunkerWeb and ModSecurity: requests/s, latency, RAM, detection and false-positive rates.</li>
+    <li><b>Launches:</b> Hacker News, r/selfhosted, Product Hunt, awesome-selfhosted, comparison pages on hostwall.io.</li>
+    <li><b>Links across your projects:</b> cloud-ip-ranges and ai-bot-guard point to hostwall, and hostwall uses their data.</li>
+    <li><b>npm <code>hostwall</code></b> becomes the Node middleware (SSRF guard, bot checks, events sent to the dashboard).</li>
+    <li><b>Security from day one:</b> fuzz testing, security audits, signed releases, a SECURITY.md with fast response times.</li>
+  </ol>
+</section>
+
+<section id="sources">
+  <h2>Sources</h2>
+  <ul>
+    <li><a href="https://github.com/chaitin/SafeLine">SafeLine on GitHub</a></li>
+    <li><a href="https://dev.to/carrie_luo1/safeline-waf-freecommunity-vs-pro-4fd8">SafeLine Free vs Pro (DEV)</a></li>
+    <li><a href="https://dev.to/carrie_luo1/differences-between-safeline-waf-free-and-safeline-waf-pro-2dak">Differences between SafeLine Free and Pro (DEV)</a></li>
+    <li><a href="https://docs.bunkerweb.io/1.6.8/features/">BunkerWeb features (docs 1.6.8)</a></li>
+    <li><a href="https://www.bunkerweb.io/?p=73">BunkerWeb pricing</a></li>
+    <li><a href="https://docs.openappsec.io/what-is-open-appsec">open-appsec: what it is</a></li>
+    <li><a href="https://docs.openappsec.io/concepts/security-practices">open-appsec security practices</a></li>
+    <li><a href="https://docs.crowdsec.net/docs/appsec/intro">CrowdSec AppSec component</a></li>
+    <li><a href="https://docs.crowdsec.net/docs/appsec/vpatch_and_crs">CrowdSec virtual patching and CRS</a></li>
+  </ul>
+</section>
+
+</main>
+<footer>hostwall research &amp; plan · December 2026 · Figures for third-party products are approximate; verify before publishing.</footer>
+</body>
+</html>

@@ -1,0 +1,32 @@
+title: "[Idea] "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome! Check the [roadmap](https://github.com/hostwall/hostwall/blob/main/ROADMAP.md) and [feature list](https://github.com/hostwall/hostwall/blob/main/docs/features.md) first: it may already be planned for a phase.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe your situation. Problems are more useful than solutions.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What would you like hostwall to do? How would you use it (dashboard, YAML, CLI)?
+    validations:
+      required: true
+  - type: textarea
+    id: others
+    attributes:
+      label: How do other tools handle it?
+      description: SafeLine, BunkerWeb, Cloudflare, CrowdSec, nginx and so on. Links welcome.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd like to help build this

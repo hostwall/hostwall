@@ -1,0 +1,35 @@
+name: 🚦 False positive or missed attack
+description: A legitimate request was blocked, or an attack got through
+labels: [detection, triage]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Which one?
+      options: [False positive (legitimate request blocked), False negative (attack not detected)]
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: The request
+      description: Method, path, parameters and body. Replace real data, cookies and tokens with placeholders. For a missed attack, do NOT include a working exploit for an unpatched app; use a private security report instead.
+      render: http
+    validations:
+      required: true
+  - type: textarea
+    id: event
+    attributes:
+      label: HostWall event details
+      description: From the dashboard, open Attacks → the event and copy the category, score and rule IDs from "Why was this blocked?" and "Matched rules". "Copy as cURL" gives the request (remove secrets first).
+  - type: input
+    id: app
+    attributes:
+      label: Application
+      placeholder: WordPress 6.x with WooCommerce
+  - type: input
+    id: version
+    attributes:
+      label: HostWall version
+    validations:
+      required: true
