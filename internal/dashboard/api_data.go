@@ -65,6 +65,14 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ storag
 	ips, _ := s.o.DB.TopEvents(ctx, "client_ip", site, since, 6)
 	paths, _ := s.o.DB.TopEvents(ctx, "uri", site, since, 6)
 	recent, _ := s.o.DB.Events(ctx, storage.EventFilter{Site: site, Limit: 8})
+	s.fillEventCountries(recent)
+	countries, _ := s.o.DB.TopEvents(ctx, "country", site, since, 300)
+	ipCountries := map[string]string{}
+	for _, c := range ips {
+		if cc := s.country(c.Label); cc != "" {
+			ipCountries[c.Label] = cc
+		}
+	}
 
 	snap := s.o.Backend.Snapshot()
 	health := "ok"
@@ -101,6 +109,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ storag
 		"top_categories": nonNil(cats),
 		"top_ips":        nonNil(ips),
 		"top_paths":      nonNil(paths),
+		"top_countries":  nonNil(countries),
+		"ip_countries":   ipCountries,
+		"geo":            s.geoOn(),
 		"recent":         nonNil(recent),
 		"sites":          len(snap.Sites),
 		"monitor_sites":  monitorSites,
@@ -162,9 +173,11 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request, _ storage.U
 		v := siteView{Site: st, Editable: st.Source == config.SourceDashboard, Configurable: true, Locked: []string{},
 			HTTPS: snap.TLSSites[st.Domain], Stats: stats[st.Domain], Certs: []tlsmgr.Status{}}
 		if !v.Editable {
-			v.Locked = []string{"domain", "aliases", "upstream", "tls"}
+			v.Locked = []string{"domain", "aliases", "upstream", "tls", "host_header", "tls_skip_verify", "timeout", "max_body", "load_balance", "request_headers", "response_headers"}
 		}
 		v.SkipPaths = nonNil(v.SkipPaths)
+		v.RequestHeaders = nonNil(v.RequestHeaders)
+		v.ResponseHeaders = nonNil(v.ResponseHeaders)
 		v.Series, _ = s.o.DB.StatsSeries(r.Context(), st.Domain, time.Now().Add(-23*time.Hour), time.Hour)
 		v.Series = nonNil(v.Series)
 		if v.HTTPS && certs != nil {
@@ -191,6 +204,15 @@ type siteInput struct {
 	SkipPaths     []string `json:"skip_paths"`
 	InspectStatic bool     `json:"inspect_static"`
 	LogRequests   *bool    `json:"log_requests"`
+	RateLimit     int      `json:"rate_limit"`
+
+	HostHeader      string   `json:"host_header"`
+	TLSSkipVerify   bool     `json:"tls_skip_verify"`
+	Timeout         int      `json:"timeout"`
+	MaxBody         string   `json:"max_body"`
+	LoadBalance     string   `json:"load_balance"`
+	RequestHeaders  []string `json:"request_headers"`
+	ResponseHeaders []string `json:"response_headers"`
 }
 
 func (in siteInput) site() config.Site {
@@ -212,11 +234,14 @@ func (in siteInput) site() config.Site {
 	}
 	return config.Site{Domain: in.Domain, Aliases: aliases, Upstream: ups, Mode: in.Mode, Paranoia: in.Paranoia,
 		Fail: in.Fail, TLS: in.TLS, Headers: in.Headers, Compress: in.Compress, SkipPaths: skip,
-		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, Source: config.SourceDashboard}
+		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit,
+		HostHeader: in.HostHeader, TLSSkipVerify: in.TLSSkipVerify, Timeout: in.Timeout, MaxBody: in.MaxBody,
+		LoadBalance: in.LoadBalance, RequestHeaders: in.RequestHeaders, ResponseHeaders: in.ResponseHeaders,
+		Source: config.SourceDashboard}
 }
 
 // saveSite validates a site against all others, stores it and reloads.
-func (s *Server) saveSite(w http.ResponseWriter, r *http.Request, site config.Site, replacing string) {
+func (s *Server) saveSite(w http.ResponseWriter, r *http.Request, u storage.User, site config.Site, replacing string) {
 	snap := s.o.Backend.Snapshot()
 	all := []config.Site{}
 	for _, st := range snap.Sites {
@@ -231,6 +256,7 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request, site config.Si
 	}
 	site = all[len(all)-1]
 	ctx := r.Context()
+	old, hadOld := s.findSite(replacing)
 	if replacing != "" && replacing != site.Domain {
 		writeError(w, http.StatusBadRequest, "the domain of a site can't be changed; add a new site instead")
 		return
@@ -238,6 +264,11 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request, site config.Si
 	if err := s.o.DB.SaveSite(ctx, site); err != nil {
 		s.internalError(w, "could not save site", err)
 		return
+	}
+	if hadOld && replacing != "" {
+		s.audit(r, u.Email, "site.update", site.Domain, siteChanges(old, site))
+	} else {
+		s.audit(r, u.Email, "site.create", site.Domain, fmt.Sprintf("mode %s, app %s", site.Mode, strings.Join(site.Upstream, ", ")))
 	}
 	s.reloadAndRespond(w, ctx, map[string]any{"site": site})
 }
@@ -252,7 +283,7 @@ func (s *Server) reloadAndRespond(w http.ResponseWriter, ctx context.Context, bo
 	writeJSON(w, http.StatusOK, body)
 }
 
-func (s *Server) handleSiteCreate(w http.ResponseWriter, r *http.Request, _ storage.User) {
+func (s *Server) handleSiteCreate(w http.ResponseWriter, r *http.Request, u storage.User) {
 	var in siteInput
 	if !readJSON(w, r, &in) {
 		return
@@ -264,7 +295,7 @@ func (s *Server) handleSiteCreate(w http.ResponseWriter, r *http.Request, _ stor
 			return
 		}
 	}
-	s.saveSite(w, r, site, "")
+	s.saveSite(w, r, u, site, "")
 }
 
 func (s *Server) findSite(domain string) (config.Site, bool) {
@@ -276,7 +307,7 @@ func (s *Server) findSite(domain string) (config.Site, bool) {
 	return config.Site{}, false
 }
 
-func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request, _ storage.User) {
+func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request, u storage.User) {
 	domain := r.PathValue("domain")
 	existing, ok := s.findSite(domain)
 	if !ok {
@@ -291,10 +322,10 @@ func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request, _ stor
 		in.Domain = domain
 	}
 	if existing.Source != config.SourceDashboard {
-		s.saveOverride(w, r, domain, in)
+		s.saveOverride(w, r, u, domain, in)
 		return
 	}
-	s.saveSite(w, r, in.site(), domain)
+	s.saveSite(w, r, u, in.site(), domain)
 }
 
 // fileSite returns a config-file site as the file defines it, before any
@@ -311,7 +342,7 @@ func (s *Server) fileSite(domain string) (config.Site, bool) {
 
 // saveOverride stores the protection settings of a config-file site as a
 // dashboard override. The domain, aliases, upstream and TLS stay in the file.
-func (s *Server) saveOverride(w http.ResponseWriter, r *http.Request, domain string, in siteInput) {
+func (s *Server) saveOverride(w http.ResponseWriter, r *http.Request, u storage.User, domain string, in siteInput) {
 	base, ok := s.fileSite(domain)
 	if !ok {
 		writeError(w, http.StatusNotFound, "site not found in the config file")
@@ -336,9 +367,13 @@ func (s *Server) saveOverride(w http.ResponseWriter, r *http.Request, domain str
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	old, hadOld := s.findSite(domain)
 	if err := s.o.DB.SaveSiteOverride(r.Context(), domain, o); err != nil {
 		s.internalError(w, "could not save site", err)
 		return
+	}
+	if hadOld {
+		s.audit(r, u.Email, "site.update", domain, siteChanges(old, check))
 	}
 	s.reloadAndRespond(w, r.Context(), map[string]any{"site": check})
 }
@@ -353,7 +388,7 @@ func normList(in []string) []string {
 	return out
 }
 
-func (s *Server) handleSiteReset(w http.ResponseWriter, r *http.Request, _ storage.User) {
+func (s *Server) handleSiteReset(w http.ResponseWriter, r *http.Request, u storage.User) {
 	domain := r.PathValue("domain")
 	if _, ok := s.fileSite(domain); !ok {
 		writeError(w, http.StatusNotFound, "no config-file site with this domain")
@@ -363,10 +398,11 @@ func (s *Server) handleSiteReset(w http.ResponseWriter, r *http.Request, _ stora
 		s.internalError(w, "could not reset site", err)
 		return
 	}
+	s.audit(r, u.Email, "site.reset", domain, "back to the config file")
 	s.reloadAndRespond(w, r.Context(), map[string]any{})
 }
 
-func (s *Server) handleSiteDelete(w http.ResponseWriter, r *http.Request, _ storage.User) {
+func (s *Server) handleSiteDelete(w http.ResponseWriter, r *http.Request, u storage.User) {
 	domain := r.PathValue("domain")
 	existing, ok := s.findSite(domain)
 	if !ok {
@@ -381,6 +417,7 @@ func (s *Server) handleSiteDelete(w http.ResponseWriter, r *http.Request, _ stor
 		s.internalError(w, "could not delete site", err)
 		return
 	}
+	s.audit(r, u.Email, "site.delete", domain, "")
 	s.reloadAndRespond(w, r.Context(), map[string]any{})
 }
 
@@ -472,7 +509,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ storage.
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	f := storage.EventFilter{Site: q.Get("site"), Action: q.Get("action"), ClientIP: q.Get("ip"),
+	f := storage.EventFilter{Site: q.Get("site"), Action: q.Get("action"), ClientIP: q.Get("ip"), Country: q.Get("country"),
 		Search: strings.TrimSpace(q.Get("q")), BeforeID: before, Limit: limit}
 	if rng := q.Get("range"); rng != "" {
 		period, _ := parseRange(rng)
@@ -493,6 +530,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ storage.
 		s.internalError(w, "database error", err)
 		return
 	}
+	s.fillEventCountries(events)
 	writeJSON(w, http.StatusOK, map[string]any{"events": nonNil(events), "next_before": next})
 }
 
@@ -561,6 +599,9 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request, _ storage.U
 			scopes[string(sc)] = ex
 		}
 	}
+	if e.Country == "" {
+		e.Country = s.country(e.ClientIP)
+	}
 	existing, _ := s.o.DB.Exceptions(r.Context(), e.Site)
 	var related []storage.Exception
 	for _, x := range existing {
@@ -610,6 +651,7 @@ func (s *Server) handleAllow(w http.ResponseWriter, r *http.Request, u storage.U
 		}
 		x.ID = id
 		created = append(created, x)
+		s.audit(r, u.Email, "exception.create", e.Site, exceptionText(x))
 	}
 	s.reloadAndRespond(w, r.Context(), map[string]any{"created": created})
 }
@@ -623,11 +665,19 @@ func (s *Server) handleExceptions(w http.ResponseWriter, r *http.Request, _ stor
 	writeJSON(w, http.StatusOK, map[string]any{"exceptions": nonNil(list)})
 }
 
-func (s *Server) handleExceptionDelete(w http.ResponseWriter, r *http.Request, _ storage.User) {
+func (s *Server) handleExceptionDelete(w http.ResponseWriter, r *http.Request, u storage.User) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid id")
 		return
+	}
+	var gone storage.Exception
+	if all, err := s.o.DB.Exceptions(r.Context(), ""); err == nil {
+		for _, x := range all {
+			if x.ID == id {
+				gone = x
+			}
+		}
 	}
 	if err := s.o.DB.DeleteException(r.Context(), id); errors.Is(err, storage.ErrNotFound) {
 		writeError(w, http.StatusNotFound, "exception not found")
@@ -636,6 +686,7 @@ func (s *Server) handleExceptionDelete(w http.ResponseWriter, r *http.Request, _
 		s.internalError(w, "could not delete exception", err)
 		return
 	}
+	s.audit(r, u.Email, "exception.delete", gone.Site, exceptionText(gone))
 	s.reloadAndRespond(w, r.Context(), map[string]any{})
 }
 

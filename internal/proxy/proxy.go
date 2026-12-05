@@ -5,6 +5,7 @@ package proxy
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"net/netip"
 	"net/url"
 	"path"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -29,6 +31,11 @@ type Site struct {
 	upstreams []*url.URL
 	next      atomic.Uint64
 	proxy     *httputil.ReverseProxy
+
+	maxBody     int64
+	reqHeaders  []config.HeaderRule
+	respHeaders []config.HeaderRule
+	limiter     *rateLimiter
 }
 
 // Table is an immutable routing table. Reloads build a new Table and swap
@@ -39,6 +46,8 @@ type Table struct {
 	engine    *waf.Engine
 	trusted   []netip.Prefix
 	httpsPort string // "" if HTTPS is off; "443" or a custom port
+	access    *accessList
+	pages     map[string]storage.BlockPage // custom block pages; "" applies to all sites
 }
 
 // TableOptions configure NewTable.
@@ -49,11 +58,20 @@ type TableOptions struct {
 	Transport      http.RoundTripper
 	Recorder       *recorder.Recorder
 	Log            *slog.Logger
+	// AccessRules are the IP block and allow rules from the Access page.
+	AccessRules []storage.AccessRule
+	// BlockPages hold custom block page text: site domain (or "" for all
+	// sites) -> page.
+	BlockPages map[string]storage.BlockPage
+	// Country returns the country of an address, for country rules. Nil
+	// when geolocation is off.
+	Country func(netip.Addr) string
 }
 
 // NewTable builds a routing table from validated sites.
 func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
-	t := &Table{hosts: map[string]*Site{}, engine: o.Engine, trusted: o.TrustedProxies}
+	t := &Table{hosts: map[string]*Site{}, engine: o.Engine, trusted: o.TrustedProxies,
+		access: compileAccess(o.AccessRules, time.Now(), o.Country), pages: o.BlockPages}
 	if o.HTTPSAddr != "off" {
 		if _, port, err := net.SplitHostPort(o.HTTPSAddr); err == nil {
 			t.httpsPort = port
@@ -68,13 +86,39 @@ func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 			}
 			s.upstreams = append(s.upstreams, pu)
 		}
-		s.proxy = newReverseProxy(s, o.Transport, o.Recorder, o.Log)
+		s.maxBody = sc.MaxBodyBytes()
+		var err error
+		if s.reqHeaders, err = config.ParseHeaderRules(sc.RequestHeaders); err != nil {
+			return nil, err
+		}
+		if s.respHeaders, err = config.ParseHeaderRules(sc.ResponseHeaders); err != nil {
+			return nil, err
+		}
+		s.limiter = limiterFor(sc)
+		s.proxy = newReverseProxy(s, transportFor(o.Transport, sc), o.Recorder, o.Log)
 		t.sites = append(t.sites, s)
 		for _, h := range sc.Hosts() {
 			t.hosts[h] = s
 		}
 	}
 	return t, nil
+}
+
+// blockPage returns the block page text for a site: its own text where
+// set, then the all-sites text, then the defaults.
+func (t *Table) blockPage(site string) storage.BlockPage {
+	p := t.pages[site]
+	all := t.pages[""]
+	if p.Title == "" {
+		p.Title = all.Title
+	}
+	if p.Message == "" {
+		p.Message = all.Message
+	}
+	if p.Contact == "" {
+		p.Contact = all.Contact
+	}
+	return p
 }
 
 // lookup finds the site for a hostname: an exact match first, then a
@@ -181,7 +225,65 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	defer func() { h.rec.Request(st.outcome) }()
 
-	if shouldInspect(site.Config, t.engine != nil, r) {
+	if site.maxBody > 0 {
+		if r.ContentLength > site.maxBody {
+			writePage(sw, r, tooLargePage(st.id))
+			return
+		}
+		r.Body = http.MaxBytesReader(sw, r.Body, site.maxBody)
+	}
+
+	// Access rules come first: an allowed address skips inspection, a
+	// blocked one is refused (or only recorded in monitor mode).
+	inspect := shouldInspect(site.Config, t.engine != nil, r)
+	rule := t.access.match(site.Config.Domain, st.clientIP, time.Now())
+	if rule != nil && site.Config.Mode == config.ModeOff {
+		rule = nil
+	}
+	// The rate limit applies to everyone but always-allowed addresses.
+	if site.limiter != nil && site.Config.Mode != config.ModeOff && (rule == nil || !rule.allow) {
+		now := time.Now()
+		if n := site.limiter.hit(st.clientIP, now); n > site.limiter.limit {
+			first := n == site.limiter.limit+1 // one event per address per minute
+			if site.Config.Mode == config.ModeBlock {
+				st.outcome.Blocked = true
+				if first {
+					ev := rateEvent(r, site, st)
+					ev.Action = storage.ActionBlocked
+					ev.Status = http.StatusTooManyRequests
+					h.rec.Event(ev)
+				}
+				sw.Header().Set("Retry-After", strconv.Itoa(retryAfter(now)))
+				writePage(sw, r, rateLimitedPage(st.id, t.blockPage(site.Config.Domain)))
+				return
+			}
+			if first && rule == nil {
+				st.outcome.Monitored = true
+				ev := rateEvent(r, site, st)
+				ev.Action = storage.ActionMonitored
+				st.event = &ev
+			}
+		}
+	}
+	if rule != nil {
+		inspect = false
+		if !rule.allow {
+			ev := accessEvent(r, site, st, rule)
+			if site.Config.Mode == config.ModeBlock {
+				st.outcome.Blocked = true
+				ev.Action = storage.ActionBlocked
+				ev.Status = http.StatusForbidden
+				h.rec.Event(ev)
+				writePage(sw, r, blockedPage(http.StatusForbidden, st.id, t.blockPage(site.Config.Domain)))
+				return
+			}
+			st.outcome.Monitored = true
+			ev.Action = storage.ActionMonitored
+			st.event = &ev
+		}
+	}
+
+	if inspect {
 		v, done, err := t.engine.Inspect(r, site.Config.Domain, st.clientIP)
 		defer done()
 		if err != nil {
@@ -201,7 +303,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					ev.Action = storage.ActionBlocked
 					ev.Status = v.Status
 					h.rec.Event(ev)
-					writePage(sw, r, blockedPage(v.Status, st.id))
+					writePage(sw, r, blockedPage(v.Status, st.id, t.blockPage(site.Config.Domain)))
 					return
 				}
 				st.outcome.Monitored = true
@@ -319,9 +421,20 @@ func newReverseProxy(s *Site, transport http.RoundTripper, rec *recorder.Recorde
 		Transport: transport,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			st, _ := pr.In.Context().Value(ctxKey{}).(*reqState)
-			up := s.upstreams[s.next.Add(1)%uint64(len(s.upstreams))]
+			ip := ""
+			if st != nil {
+				ip = st.clientIP
+			}
+			up := s.upstreams[s.pickUpstream(ip)]
 			pr.SetURL(up)
-			pr.Out.Host = pr.In.Host
+			switch s.Config.HostHeader {
+			case "":
+				pr.Out.Host = pr.In.Host
+			case "upstream":
+				pr.Out.Host = up.Host
+			default:
+				pr.Out.Host = s.Config.HostHeader
+			}
 			proto := "http"
 			if pr.In.TLS != nil {
 				proto = "https"
@@ -336,9 +449,11 @@ func newReverseProxy(s *Site, transport http.RoundTripper, rec *recorder.Recorde
 			}
 			pr.Out.Header.Set("X-Forwarded-Proto", proto)
 			pr.Out.Header.Set("X-Forwarded-Host", pr.In.Host)
+			applyHeaderRules(pr.Out.Header, s.reqHeaders)
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			applySecurityHeaders(resp, s.Config.Headers)
+			applyHeaderRules(resp.Header, s.respHeaders)
 			if s.Config.CompressOn() && resp.Request != nil {
 				compressResponse(resp, resp.Request.Header.Get("Accept-Encoding"))
 			}
@@ -350,6 +465,11 @@ func newReverseProxy(s *Site, transport http.RoundTripper, rec *recorder.Recorde
 			if st != nil {
 				st.outcome.Error = true
 				id = st.id
+			}
+			var tooBig *http.MaxBytesError
+			if errors.As(err, &tooBig) {
+				writePage(w, r, tooLargePage(id))
+				return
 			}
 			if r.Context().Err() == nil {
 				log.Warn("upstream error", "site", s.Config.Domain, "request_id", id, "err", err)

@@ -5,10 +5,13 @@ import {
 } from './lib.js';
 import { icon, logoMark } from './icons.js';
 import { renderOverview } from './overview.js';
-import { renderSites, checkPanel } from './sites.js';
+import { renderSites, renderSiteEditor, checkPanel } from './sites.js';
 import { renderAttacks, renderAttack } from './attacks.js';
 import { renderRequests } from './requests.js';
 import { renderExceptions, renderSettings } from './admin.js';
+import { renderAccess } from './access.js';
+import { renderActivity } from './activity.js';
+import { renderAnalytics } from './analytics.js';
 
 const root = document.getElementById('app');
 const DOCS = 'https://www.hostwall.io/docs/';
@@ -55,10 +58,13 @@ applyTheme();
 
 const NAV = [
   ['overview', 'Overview', 'overview', 'o'],
+  ['analytics', 'Analytics', 'chart', 'n'],
   ['sites', 'Sites', 'sites', 's'],
   ['attacks', 'Attacks', 'attacks', 'a'],
   ['requests', 'Requests', 'activity', 'r'],
+  ['access', 'Access rules', 'ban', 'b'],
   ['exceptions', 'Exceptions', 'exceptions', 'e'],
+  ['activity', 'Activity', 'clock', 'l'],
   ['settings', 'Settings', 'settings', 'c'],
 ];
 
@@ -85,10 +91,13 @@ function route() {
   clear(main);
   const pages = {
     overview: () => renderOverview(main, ctx, params),
-    sites: () => renderSites(main, ctx, params),
+    analytics: () => renderAnalytics(main, ctx, params),
+    sites: () => (arg ? renderSiteEditor(main, ctx, arg) : renderSites(main, ctx, params)),
     attacks: () => (arg ? renderAttack(main, ctx, arg) : renderAttacks(main, ctx, params)),
     requests: () => renderRequests(main, ctx, params),
+    access: () => renderAccess(main, ctx, params),
     exceptions: () => renderExceptions(main, ctx, params),
+    activity: () => renderActivity(main, ctx, params),
     settings: () => renderSettings(main, ctx, { signOut }),
   };
   const fn = pages[page];
@@ -184,9 +193,9 @@ function showApp() {
       h('button', { class: 'icon-btn drawer-close', type: 'button', 'aria-label': 'Close menu', onClick: closeDrawer }, icon('close'))),
     h('nav', { class: 'nav', 'aria-label': 'Main' },
       h('div', { class: 'nav-label' }, 'Protect'),
-      NAV.slice(0, 4).map(navLink),
+      NAV.slice(0, 5).map(navLink),
       h('div', { class: 'nav-label' }, 'Configure'),
-      NAV.slice(4).map(navLink)),
+      NAV.slice(5).map(navLink)),
     h('div', { class: 'sidebar-foot' },
       h('a', { class: 'nav-link', href: DOCS, title: 'Documentation (opens in a new tab)' },
         h('span', { class: 'nav-ic' }, icon('book', { size: 18 })), h('span', { class: 'nav-text' }, 'Docs'), h('span', { class: 'nav-ext', 'aria-hidden': 'true' }, icon('external', { size: 13 }))),
@@ -313,8 +322,8 @@ document.addEventListener('hw:sites-changed', () => {
 // ---------- keyboard shortcuts ----------
 
 const SHORTCUTS = [
-  ['Navigation', [[['G', 'O'], 'Go to Overview'], [['G', 'S'], 'Go to Sites'], [['G', 'A'], 'Go to Attacks'], [['G', 'R'], 'Go to Requests'], [['G', 'E'], 'Go to Exceptions'], [['G', 'C'], 'Go to Settings']]],
-  ['Actions', [[['/'], 'Search attacks or requests'], [['['], 'Collapse or expand the sidebar'], [['?'], 'Show this help'], [['Esc'], 'Close dialogs and menus']]],
+  ['Navigation', [[['G', 'O'], 'Go to Overview'], [['G', 'N'], 'Go to Analytics'], [['G', 'S'], 'Go to Sites'], [['G', 'A'], 'Go to Attacks'], [['G', 'R'], 'Go to Requests'], [['G', 'B'], 'Go to Access rules'], [['G', 'E'], 'Go to Exceptions'], [['G', 'L'], 'Go to Activity'], [['G', 'C'], 'Go to Settings']]],
+  ['Actions', [[['/'], 'Search attacks, requests or activity'], [['['], 'Collapse or expand the sidebar'], [['?'], 'Show this help'], [['Esc'], 'Close dialogs and menus']]],
 ];
 
 function showShortcuts() {

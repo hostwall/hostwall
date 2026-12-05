@@ -32,6 +32,7 @@ type RequestLog struct {
 	Inspected bool      `json:"inspected"`
 	UserAgent string    `json:"user_agent"`
 	Referer   string    `json:"referer"`
+	Country   string    `json:"country"` // ISO code, "" if unknown
 }
 
 // Request log actions.
@@ -50,14 +51,14 @@ func (d *DB) InsertRequests(ctx context.Context, rs []RequestLog) error {
 	}
 	defer tx.Rollback()
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO requests(ts, request_id, site, client_ip, method, host, uri, status,
-		bytes, duration_us, waf_us, action, inspected, user_agent, referer) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		bytes, duration_us, waf_us, action, inspected, user_agent, referer, country) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer stmt.Close()
 	for _, r := range rs {
 		if _, err := stmt.ExecContext(ctx, r.Time.UnixMilli(), r.RequestID, r.Site, r.ClientIP, r.Method, r.Host, r.URI,
-			r.Status, r.Bytes, r.Duration, r.WAF, r.Action, r.Inspected, r.UserAgent, r.Referer); err != nil {
+			r.Status, r.Bytes, r.Duration, r.WAF, r.Action, r.Inspected, r.UserAgent, r.Referer, r.Country); err != nil {
 			return err
 		}
 	}
@@ -68,6 +69,7 @@ func (d *DB) InsertRequests(ctx context.Context, rs []RequestLog) error {
 type RequestFilter struct {
 	Site     string
 	ClientIP string
+	Country  string
 	Method   string
 	Action   string
 	Status   int    // exact status, or 2..5 for a class (2xx..5xx)
@@ -78,7 +80,7 @@ type RequestFilter struct {
 }
 
 const requestCols = `id, ts, request_id, site, client_ip, method, host, uri, status, bytes, duration_us, waf_us,
-	action, inspected, user_agent, referer`
+	action, inspected, user_agent, referer, country`
 
 // Requests returns matching entries, newest first.
 func (d *DB) Requests(ctx context.Context, f RequestFilter) ([]RequestLog, error) {
@@ -118,7 +120,7 @@ func scanRequest(s scanner) (RequestLog, error) {
 	var r RequestLog
 	var ts int64
 	err := s.Scan(&r.ID, &ts, &r.RequestID, &r.Site, &r.ClientIP, &r.Method, &r.Host, &r.URI, &r.Status, &r.Bytes,
-		&r.Duration, &r.WAF, &r.Action, &r.Inspected, &r.UserAgent, &r.Referer)
+		&r.Duration, &r.WAF, &r.Action, &r.Inspected, &r.UserAgent, &r.Referer, &r.Country)
 	r.Time = time.UnixMilli(ts)
 	return r, err
 }
@@ -135,6 +137,9 @@ func (f RequestFilter) where() (string, []any) {
 	}
 	if f.ClientIP != "" {
 		add("client_ip = ?", f.ClientIP)
+	}
+	if f.Country != "" {
+		add("country = ?", strings.ToUpper(f.Country))
 	}
 	if f.Method != "" {
 		add("method = ?", strings.ToUpper(f.Method))

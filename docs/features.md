@@ -22,13 +22,13 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 
 | Feature | SafeLine | BunkerWeb | open-appsec | CrowdSec | HostWall |
 | --- | --- | --- | --- | --- | --- |
-| Rate limiting | ✅ | ✅ | ✅ | ✅ | Phase 2 |
+| Rate limiting | ✅ | ✅ | ✅ | ✅ | Per site and IP now; per path Phase 2 |
 | HTTP flood (layer 7 DDoS) protection | ✅ | 💰 | ? | ✅ | Phase 2 |
 | "I'm under attack" switch | ? | ➖ | ➖ | ➖ | Phase 2 |
 | Bot challenge | ✅ | ✅ | 💰 | ➖ | Phase 2: proof-of-work, Turnstile, hCaptcha |
 | Verified good bots and AI-crawler control | partial | partial | ✅ | partial | Phase 2 |
 | Fake-bot detection by IP | ? | ✅ rDNS | ? | ✅ | Phase 2 from published bot IP ranges |
-| IP / country / ASN / rDNS / user-agent / URL lists, greylist | ✅ | ✅ | ✅ | ✅ | Phase 2 |
+| IP / country / ASN / rDNS / user-agent / URL lists, greylist | ✅ | ✅ | ✅ | ✅ | IP, CIDR and country lists now; the rest Phase 2 |
 | Threat-intelligence IP feeds | ✅ (better in Pro) | ✅ | ? | ✅ | Phase 2: cloud-ip-ranges, DNS blocklists, CrowdSec lists |
 | Automatic ban for bad behaviour | ? | ✅ | ✅ | ✅ | Phase 2 |
 | Password gate in front of a site | ✅ | ✅ | ➖ | ➖ | Phase 2 |
@@ -58,7 +58,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | Compression (gzip, Brotli) | ? | ✅ | Phase 1 gzip, Phase 2 Brotli |
 | Load balancing with health checks | ✅ | 💰 | Phase 2 |
 | HTTP/3 | ? | ✅ | Phase 2 |
-| Redirects, custom block and error pages | ? | ✅ (custom pages 💰) | Phase 2 |
+| Redirects, custom block and error pages | ? | ✅ (custom pages 💰) | Block page text now; the rest Phase 2 |
 | Caching | ? | 💰 | Phase 3 |
 | TCP/UDP stream mode | ➖ | ✅ | Phase 4 |
 | PHP-FPM | ➖ | ✅ | Phase 4 |
@@ -76,7 +76,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | Prometheus metrics | ? | 💰 | ? | ✅ | Phase 1 |
 | One-file backup and restore | ? | ✅ | ➖ | ➖ | Phase 1 |
 | Signed upgrade with rollback | ➖ | ➖ | ➖ | ➖ | Phase 1 |
-| Users and roles, audit log | ? | 💰 | ✅ | ✅ | Phase 2 |
+| Users and roles, audit log | ? | 💰 | ✅ | ✅ | Audit log now; users and roles Phase 2 |
 | Alerts (Slack, Discord, Telegram, email, webhook) | ? | ✅ webhook | ? | ✅ | Phase 3 |
 | Reports (weekly email) | ? | 💰 | ? | ✅ | Phase 3 |
 | S3 backup | ? | 💰 | ➖ | ➖ | Phase 3 |

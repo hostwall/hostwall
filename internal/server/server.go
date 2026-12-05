@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -21,6 +22,7 @@ import (
 	"github.com/hostwall/hostwall/internal/auth"
 	"github.com/hostwall/hostwall/internal/config"
 	"github.com/hostwall/hostwall/internal/dashboard"
+	"github.com/hostwall/hostwall/internal/geoip"
 	"github.com/hostwall/hostwall/internal/proxy"
 	"github.com/hostwall/hostwall/internal/recorder"
 	"github.com/hostwall/hostwall/internal/storage"
@@ -42,6 +44,7 @@ type Server struct {
 	log       *slog.Logger
 	db        *storage.DB
 	rec       *recorder.Recorder
+	geo       *geoip.Manager
 	certs     *tlsmgr.Manager
 	handler   *proxy.Handler
 	transport *http.Transport
@@ -90,7 +93,12 @@ func Run(ctx context.Context, o Options) error {
 	s := &Server{opts: o, log: log, db: db, cfg: cfg, startedAt: time.Now(), transport: proxy.NewTransport()}
 	s.cfgModTime = modTime(cfg.Path)
 	s.cfgVersion, _ = db.ConfigVersion(ctx)
+	s.geo = geoip.New(cfg.Server.GeoIP, cfg.Server.DataDir, log)
+	s.geo.Start(ctx)
 	s.rec = recorder.New(db, log)
+	if cfg.Server.GeoIP != geoip.ModeOff {
+		s.rec.Country = s.geo.Country
+	}
 	recCtx, stopRec := context.WithCancel(context.Background())
 	recDone := make(chan struct{})
 	go func() { s.rec.Run(recCtx); close(recDone) }()
@@ -171,6 +179,14 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	if err != nil {
 		return nil, err
 	}
+	access, err := s.db.AccessRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pages, err := s.db.BlockPages(ctx)
+	if err != nil {
+		s.log.Warn("ignoring unreadable custom block pages", "err", err)
+	}
 	trusted, err := config.ParseTrustedProxies(cfg.Server.TrustedProxies)
 	if err != nil {
 		return nil, err
@@ -178,6 +194,7 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	table, err := proxy.NewTable(sites, proxy.TableOptions{
 		Engine: engine, TrustedProxies: trusted, HTTPSAddr: cfg.Server.HTTPS,
 		Transport: s.transport, Recorder: s.rec, Log: s.log,
+		AccessRules: access, BlockPages: pages, Country: s.countryLookup(),
 	})
 	if err != nil {
 		return nil, err
@@ -202,8 +219,17 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	s.lastReload = time.Now()
 	s.reloadError = ""
 	s.mu.Unlock()
-	s.log.Info("configuration applied", "sites", len(sites), "exceptions", len(exceptions), "waf_compile", engine.BuildTime.Round(time.Millisecond))
+	s.log.Info("configuration applied", "sites", len(sites), "exceptions", len(exceptions), "access_rules", len(access), "waf_compile", engine.BuildTime.Round(time.Millisecond))
 	return table, nil
+}
+
+// countryLookup returns the country lookup for country access rules, or
+// nil when geolocation is off.
+func (s *Server) countryLookup() func(netip.Addr) string {
+	if s.geo == nil || s.geo.Status().Mode == geoip.ModeOff {
+		return nil
+	}
+	return s.geo.CountryAddr
 }
 
 // requestLogSettings returns whether the request log is on and how many
@@ -512,6 +538,7 @@ func (s *Server) listen(cfg *config.Config) ([]*listener, error) {
 		dash := dashboard.New(dashboard.Options{
 			DB: s.db, Backend: s, Log: s.log, Version: s.opts.Version,
 			SecureCookies: *cfg.Server.DashboardTLS, OnPasswordChanged: s.onPasswordChanged,
+			Geo: s.geo, Live: s.rec.Live,
 		})
 		var tc *tls.Config
 		if *cfg.Server.DashboardTLS {

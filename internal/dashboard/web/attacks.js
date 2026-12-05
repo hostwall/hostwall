@@ -1,16 +1,18 @@
 // Attacks: filterable event table and the event detail page with "Allow this".
 import {
   h, clear, api, qs, num, stamp, ago, relTime, fullDate, actionBadge, skeleton, empty, errorBox, toast,
-  busy, siteNames, copyButton, plural, formError, showFormError, reducedMotion,
+  busy, siteNames, copyButton, plural, formError, showFormError, reducedMotion, confirmDialog, reportError,
 } from './lib.js';
 import { icon, categoryIcon } from './icons.js';
+import { ruleDialog, shortCIDR } from './access.js';
+import { loadGeo, countryName, countryChip } from './geo.js';
 
 const RANGES = [['', 'Any time'], ['1h', 'Last hour'], ['24h', 'Last 24 hours'], ['7d', 'Last 7 days'], ['30d', 'Last 30 days']];
 const ACTIONS = [['', 'Any action'], ['blocked', 'Blocked'], ['monitored', 'Would block']];
 const CATEGORIES = ['SQL injection', 'Cross-site scripting (XSS)', 'Command injection', 'PHP code injection', 'Java attack', 'Code injection',
   'Path traversal', 'Remote file inclusion', 'Session fixation', 'Scanner or attack tool', 'HTTP protocol attack', 'Multipart attack',
   'Protocol violation', 'Method not allowed', 'Malformed request body', 'Suspicious request'];
-const FILTER_KEYS = ['site', 'action', 'category', 'q', 'ip', 'range'];
+const FILTER_KEYS = ['site', 'action', 'category', 'q', 'ip', 'country', 'range'];
 
 /** filterChip is a native <select> styled as a chip; active when it has a value. */
 function filterChip(ic, label, options, value, onChange) {
@@ -67,6 +69,10 @@ export async function renderAttacks(main, ctx, params) {
       chips.push(h('span', { class: 'chip chip-token' }, icon('globe', { size: 13 }), 'IP ', h('span', { class: 'mono' }, f.ip),
         h('button', { type: 'button', class: 'chip-x', 'aria-label': 'Remove IP filter', onClick: () => { f.ip = ''; apply(); } }, icon('close', { size: 12 }))));
     }
+    if (f.country) {
+      chips.push(h('span', { class: 'chip chip-token' }, icon('globe', { size: 13 }), 'Country ', h('strong', null, countryName(f.country)),
+        h('button', { type: 'button', class: 'chip-x', 'aria-label': 'Remove country filter', onClick: () => { f.country = ''; apply(); } }, icon('close', { size: 12 }))));
+    }
     const any = FILTER_KEYS.some((k) => f[k]);
     if (any) {
       chips.push(h('a', { class: 'link small clear-all', href: '#/attacks' }, 'Clear all filters'));
@@ -109,7 +115,7 @@ export async function renderAttacks(main, ctx, params) {
     if (!before) { tableCard.hidden = true; tbody.replaceChildren(); shown = 0; status.replaceChildren(skeleton('table', 8)); }
     more.replaceChildren();
     try {
-      const data = await api('/api/events' + qs({ ...f, before: before || '', limit: 50 }));
+      const [data] = await Promise.all([api('/api/events' + qs({ ...f, before: before || '', limit: 50 })), loadGeo().catch(() => null)]);
       if (!ctx.alive || my !== seq) return;
       status.replaceChildren();
       const events = data.events || [];
@@ -167,7 +173,7 @@ function eventRow(e) {
   h('td', { class: 'col-cat' }, h('a', { href, class: 'ev-cat' }, h('span', { class: 'ev-cat-ic' }, categoryIcon(e.category, 14)), h('span', { class: 'truncate' }, e.category || 'Suspicious request'))),
   h('td', { class: 'col-req' }, h('span', { class: 'req mono', title: `${e.method} ${e.uri}` }, h('span', { class: 'method' }, e.method), h('span', { class: 'req-uri' }, e.uri))),
   h('td', { class: 'col-site' }, h('span', { class: 'truncate', title: e.site }, e.site)),
-  h('td', { class: 'col-ip' }, h('span', { class: 'mono' }, e.client_ip)),
+  h('td', { class: 'col-ip' }, h('span', { class: 'ip-cell' }, countryChip(e.country), h('span', { class: 'mono' }, e.client_ip))),
   h('td', { class: 'col-score num' }, scorePill(e.score)));
   return tr;
 }
@@ -195,7 +201,7 @@ export async function renderAttack(main, ctx, id) {
   if (!/^\d+$/.test(id)) { clear(main, crumbs('?'), errorBox(new Error('Invalid event id.'))); return; }
   let d;
   try {
-    d = await api(`/api/events/${id}`);
+    [d] = await Promise.all([api(`/api/events/${id}`), loadGeo().catch(() => null)]);
   } catch (err) {
     if (ctx.alive) clear(main, crumbs(`#${id}`), errorBox(err, () => renderAttack(main, ctx, id)));
     return;
@@ -206,6 +212,9 @@ export async function renderAttack(main, ctx, id) {
   const ex = d.explanation || {};
   const monitored = e.action === 'monitored';
   const matches = det.matches || [];
+  // Refused because the address is on the block list, not by attack rules.
+  const ipBlock = Boolean(det.access_rule) || e.category === 'IP on block list' || e.category === 'Country on block list';
+  const blockIP = () => ruleDialog({ ip: e.client_ip, site: e.site, onDone: () => { location.hash = '#/access'; } });
 
   clear(main,
     crumbs(`Event #${Number(e.id)}`),
@@ -219,7 +228,8 @@ export async function renderAttack(main, ctx, id) {
           e.status ? metaItem('hash', `HTTP ${e.status}`) : null)),
       h('div', { class: 'detail-actions' },
         copyButton(d.curl || '', 'Copy as cURL', { withText: true, cls: 'btn' }),
-        h('a', { class: 'btn', href: `#/attacks${qs({ ip: e.client_ip })}` }, icon('filter', { size: 14 }), 'Same IP'))),
+        h('a', { class: 'btn', href: `#/attacks${qs({ ip: e.client_ip })}` }, icon('filter', { size: 14 }), 'Same IP'),
+        ipBlock ? null : h('button', { class: 'btn', type: 'button', onClick: blockIP }, icon('ban', { size: 14 }), 'Block IP'))),
     h('div', { class: 'detail-grid' },
       h('div', { class: 'stack' },
         h('section', { class: `card why why-${e.action}` },
@@ -232,18 +242,20 @@ export async function renderAttack(main, ctx, id) {
           ex.advice ? h('div', { class: 'advice' }, icon('info', { size: 16 }), h('p', null, ex.advice)) : null,
           null),
         requestCard(e, det, matches),
-        h('section', { class: 'card' },
+        ipBlock ? null : h('section', { class: 'card' },
           h('div', { class: 'card-head' },
             h('div', null, h('h2', null, 'Matched rules'), h('p', { class: 'card-sub' }, `${plural(matches.length, 'rule')} from the OWASP Core Rule Set`)),
             scoreGauge(e.score)),
           matchesTable(matches))),
       h('div', { class: 'stack' },
-        allowPanel(d, e, ctx),
+        ipBlock ? unblockPanel(e, det, ctx) : allowPanel(d, e, ctx),
         h('section', { class: 'card card-pad' },
           h('h2', { class: 'h-sm' }, 'Visitor'),
           h('dl', { class: 'props' },
             prop('IP address', h('span', { class: 'prop-ip' }, h('span', { class: 'mono' }, e.client_ip), copyButton(e.client_ip, 'Copy IP', { cls: 'icon-btn icon-btn-sm' }))),
+            e.country ? prop('Country', h('a', { class: 'link', href: `#/attacks${qs({ country: e.country })}`, title: 'All attacks from this country' }, countryChip(e.country, { withName: true }))) : null,
             prop('User agent', h('span', { class: 'mono wrap small' }, e.user_agent || '(none)'))),
+          ipBlock ? null : h('button', { class: 'btn btn-sm btn-block btn-danger-soft', type: 'button', onClick: blockIP }, icon('ban', { size: 14 }), 'Block this IP'),
           h('a', { class: 'btn btn-sm btn-block', href: `#/attacks${qs({ ip: e.client_ip })}` }, 'All attacks from this IP', icon('arrowRight', { size: 14 })),
           h('a', { class: 'btn btn-sm btn-block btn-ghost', href: `#/requests${qs({ ip: e.client_ip })}` }, 'All requests from this IP', icon('arrowRight', { size: 14 }))),
         h('section', { class: 'card card-pad' },
@@ -375,6 +387,62 @@ function exceptionLine(x) {
       x.path ? h('span', { class: 'mono' }, x.path) : h('span', { class: 'muted' }, 'whole site'),
       h('span', { class: 'ex-sep', 'aria-hidden': 'true' }, icon('chevronRight', { size: 12 })),
       x.target ? h('span', { class: 'mono' }, x.target) : h('span', { class: 'muted' }, 'all fields')));
+}
+
+/**
+ * unblockPanel replaces "Allow this" for requests refused by an access rule:
+ * the fix there is to remove the rule, not to add an exception.
+ */
+function unblockPanel(e, det, ctx) {
+  const panel = h('section', { class: 'card card-pad allow', 'aria-labelledby': 'unblock-title' });
+  const cidr = det.access_cidr || e.client_ip;
+  const cc = det.access_country || '';
+  const label = cc ? countryName(cc) : shortCIDR(cidr);
+  const head = h('div', { class: 'allow-head' },
+    h('span', { class: 'allow-ic' }, icon('ban', { size: 18 })),
+    h('div', null, h('h2', { id: 'unblock-title' }, 'Blocked by an access rule'),
+      h('p', { class: 'muted small' }, cc ? `${countryName(cc)} is on your block list, so requests from there are refused without inspection.` : 'This address is on your block list, so its requests are refused without inspection.')));
+  const manage = h('a', { class: 'link small', href: '#/access' }, 'Manage access rules');
+  clear(panel, head, skeleton('lines', 2));
+  (async () => {
+    let rule = null;
+    try {
+      const data = await api('/api/access');
+      rule = (data.rules || []).find((r) => r.id === det.access_rule) || null;
+    } catch { /* show the generic text */ }
+    if (!ctx.alive) return;
+    if (!rule) {
+      clear(panel, head, h('div', { class: 'banner banner-ok' }, icon('checkCircle', { size: 18 }), h('div', { class: 'banner-body' },
+        h('strong', null, 'The rule has been removed'),
+        h('span', { class: 'small' }, `New requests from ${e.client_ip} are inspected as usual.`))), manage);
+      return;
+    }
+    const btn = h('button', { class: 'btn btn-primary btn-block', type: 'button' }, icon('check', { size: 16 }), 'Unblock');
+    btn.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: `Unblock ${label}?`,
+        text: `The rule is deleted and ${cc ? `visitors from ${label}` : label} can reach ${rule.site || 'your sites'} again. Its requests are still inspected for attacks.`,
+        confirm: 'Unblock',
+        danger: false,
+      });
+      if (!ok) return;
+      busy(btn, async () => {
+        try {
+          await api(`/api/access/${Number(rule.id)}`, { method: 'DELETE' });
+          toast(`${label} unblocked`, 'success');
+          if (ctx.alive) panel.replaceWith(unblockPanel(e, { ...det, access_rule: -1 }, ctx));
+        } catch (ex) { reportError(ex); }
+      });
+    });
+    clear(panel, head,
+      h('dl', { class: 'props' },
+        prop('Rule', rule.country ? countryChip(rule.country, { withName: true }) : h('span', { class: 'mono' }, shortCIDR(rule.cidr))),
+        prop('Applies to', rule.site || 'all sites'),
+        rule.note ? prop('Note', rule.note) : null,
+        prop('Added', h('span', { title: fullDate(rule.created_at) }, `${relTime(rule.created_at)}${rule.created_by ? ` by ${rule.created_by}` : ''}`))),
+      btn, manage);
+  })();
+  return panel;
 }
 
 function allowPanel(d, e, ctx) {

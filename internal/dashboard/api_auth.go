@@ -58,6 +58,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.logins.Fail(key)
 		s.userLogins.Fail(name)
 		s.o.Log.Warn("failed dashboard sign-in", "username", name, "ip", key)
+		s.audit(r, clip(name, 64), "auth.login_failed", "", msg)
 		body := map[string]any{"error": msg}
 		if needCode {
 			body["need_code"] = true
@@ -85,6 +86,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "could not sign in", err)
 		return
 	}
+	s.audit(r, u.Email, "auth.login", "", "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "user": userJSON(u)})
 }
 
@@ -101,6 +103,9 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, userID int
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if u, ok := s.currentUser(r); ok {
+		s.audit(r, u.Email, "auth.logout", "", "")
+	}
 	if c, err := r.Cookie(cookieName); err == nil {
 		_ = s.o.DB.DeleteSession(r.Context(), auth.HashToken(c.Value))
 	}
@@ -142,6 +147,7 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, u storag
 		s.o.OnPasswordChanged()
 	}
 	s.o.Log.Info("dashboard password changed", "username", u.Email)
+	s.audit(r, u.Email, "account.password", "", "")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -195,6 +201,7 @@ func (s *Server) handleTOTPEnable(w http.ResponseWriter, r *http.Request, u stor
 	}
 	s.pending.Delete(u.ID)
 	s.o.Log.Info("two-factor authentication turned on", "username", u.Email)
+	s.audit(r, u.Email, "account.2fa_on", "", "")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -219,5 +226,6 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request, u sto
 		return
 	}
 	s.o.Log.Warn("two-factor authentication turned off", "username", u.Email)
+	s.audit(r, u.Email, "account.2fa_off", "", "")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

@@ -26,6 +26,12 @@ type fixture struct {
 
 func setup(t *testing.T, sites ...config.Site) *fixture {
 	t.Helper()
+	return setupWith(t, nil, sites...)
+}
+
+// setupWith is setup with a hook to change the table options.
+func setupWith(t *testing.T, opts func(*TableOptions), sites ...config.Site) *fixture {
+	t.Helper()
 	f := &fixture{seen: make(chan *http.Request, 10), body: make(chan string, 10)}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -56,8 +62,12 @@ func setup(t *testing.T, sites ...config.Site) *fixture {
 	f.db = db
 	f.rec = recorder.New(db, log)
 	trusted, _ := config.ParseTrustedProxies([]string{"10.0.0.0/8"})
-	table, err := NewTable(sites, TableOptions{Engine: engine, TrustedProxies: trusted, HTTPSAddr: ":8443",
-		Transport: NewTransport(), Recorder: f.rec, Log: log})
+	o := TableOptions{Engine: engine, TrustedProxies: trusted, HTTPSAddr: ":8443",
+		Transport: NewTransport(), Recorder: f.rec, Log: log}
+	if opts != nil {
+		opts(&o)
+	}
+	table, err := NewTable(sites, o)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -64,6 +64,7 @@ server:
   trusted_proxies: []
   body_inspect_limit: 1MB
   event_retention_days: 30
+  geoip: auto
 ```
 
 | Key | Type | Default | Notes |
@@ -79,6 +80,7 @@ server:
 | `event_retention_days` | integer | `30` | Security events older than this are deleted (checked every hour). Use a positive number; `0` means the default. Per-minute traffic statistics are kept for 90 days. |
 | `request_log` | bool | `true` | Record every request (clean or not) for the dashboard's **Requests** page. See [Request log](#request-log). Can be changed in **Settings**. |
 | `request_log_days` | integer | `3` | How long the request log is kept, `1` to `90` days. |
+| `geoip` | `auto`, `off` or path | `auto` | Where countries come from. See [Geolocation](#geolocation). Restart to apply. |
 
 ### Dashboard access
 
@@ -109,6 +111,18 @@ With `request_log: true` (the default), HostWall records one line per request: t
 Entries are written in batches in the background, so logging never slows down traffic: if the disk can't keep up, entries are dropped and a warning is logged. Entries older than `request_log_days` are deleted every hour, and at most 1,000,000 entries are kept, so a busy site can't fill the disk. As a rough guide, each entry takes 200 to 400 bytes.
 
 Turn the log off for one site with its `log_requests` option, or for every site with `request_log: false`. Attacks are always recorded on the **Attacks** page either way. The **Settings** page can change both global values; a value set there takes precedence over the file until you click **Use config file**.
+
+### Geolocation
+
+HostWall shows the country of each visitor and lets you block whole countries. It looks addresses up in a local database, with its own reader built into the binary. No address is ever sent anywhere.
+
+- `auto` (the default): HostWall downloads the free [DB-IP Lite](https://db-ip.com/db/lite.php) country database (about 8 MB) from `download.db-ip.com` into `<data_dir>/geoip/`. It checks for the monthly update every 6 hours. If the download fails, it keeps the copy it has, and without a copy countries are simply left blank.
+- `off`: no download and no countries. Country rules can't be created and existing ones don't apply.
+- A path to your own `.mmdb` country database, for example `/etc/hostwall/country.mmdb`. Any database in the MaxMind DB format with a `country` or `registered_country` ISO code works. HostWall reloads it when the file changes and never downloads anything.
+
+Countries are looked up in the background when a request is recorded, so they cost nothing on the request path. The one exception is a country rule, which costs well under a microsecond per request. Private and unknown addresses have no country.
+
+The DB-IP Lite database is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The dashboard credits it on the Analytics page.
 
 ### Body inspection limit
 
@@ -201,13 +215,21 @@ sites:
     tls: auto
     headers: basic
     compress: true
+    rate_limit: 600          # requests a minute per IP address; 0 = off
+    # Reverse proxy
+    host_header: ""          # "" = the visitor's host, "upstream", or a hostname
+    timeout: 60              # seconds to wait for the app; 0 = no limit
+    max_body: 50MB           # largest request body; "" = no limit
+    load_balance: round_robin  # or ip_hash
+    request_headers: ["X-Served-By: hostwall", "-Cookie2"]
+    response_headers: ["-X-Powered-By"]
 ```
 
 | Key | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `domain` | hostname | required | The site's main hostname. Lowercased; a trailing dot is removed. Each hostname can belong to only one site. |
 | `aliases` | list of hostnames | `[]` | More hostnames for the same site, such as `www.example.com`. Each gets its own certificate. |
-| `upstream` | upstream, or a list | required | Where your app listens. With several upstreams, requests are spread across them in turn (round-robin). There are no health checks yet. |
+| `upstream` | upstream, or a list | required | Where your app listens: `localhost:3000`, `http://10.0.0.5:8080` or `https://app.internal`. With several upstreams, requests are shared between them (see `load_balance`). There are no health checks yet. |
 | `mode` | `monitor`, `block`, `off` | `defaults.mode` | See [Modes](#modes). |
 | `paranoia` | `1` to `4` | `defaults.paranoia` | See [Paranoia levels](#paranoia-levels). |
 | `fail` | `open`, `closed` | `defaults.fail` | See [Fail open or closed](#fail-open-or-closed). |
@@ -217,13 +239,23 @@ sites:
 | `skip_paths` | list of paths | `[]` | Paths passed to your app **without inspection**, such as a health check or a webhook from a service you trust. A path matches itself and everything below it: `/healthz` matches `/healthz` and `/healthz/deep` but not `/healthzX`. The request path is normalised first, so `/healthz/../admin` is still inspected. At most 50 paths; `/` isn't allowed (use `mode: off`). |
 | `inspect_static` | bool | `false` | Also inspect static files. By default, simple `GET` and `HEAD` requests for files such as `.css`, `.js`, `.png` or `.woff2`, with no query string and no body, skip the WAF to save CPU. Turn this on if your app generates responses under such extensions. |
 | `log_requests` | bool | `true` | Record this site's requests in the [request log](#request-log). |
+| `rate_limit` | integer | `0` (off) | The most requests one IP address may make per minute, `10` to `1000000`. See [Rate limiting](#rate-limiting). |
+| `host_header` | `""`, `upstream` or hostname | `""` | The `Host` header sent to your app. `""` sends the visitor's host (what most apps expect). `upstream` sends the host of the upstream address, for hosted services that only answer to their own name. Any other value, such as `internal.example.com`, is sent as written. |
+| `tls_skip_verify` | bool | `false` | Accept any certificate from an `https://` upstream, for an app on your own network with a self-signed certificate. Traffic is still encrypted, but not protected against someone in the middle, so only use it on a network you trust. |
+| `timeout` | seconds | `0` (no limit) | How long to wait for your app to start answering, `0` to `3600`. After that the visitor gets a `502` "Website unavailable" page. Long downloads and WebSockets are not cut off once the answer has started. |
+| `max_body` | size | `""` (no limit) | The largest request body accepted, such as `10MB`. Bigger requests get a `413` "Request too large" page and never reach your app. At least `1KB`. This is separate from `server.body_inspect_limit`, which only limits how much of the body the WAF reads. |
+| `load_balance` | `round_robin`, `ip_hash` | `round_robin` | How requests are shared between several upstreams. `round_robin` takes turns. `ip_hash` always sends the same visitor (IP address) to the same upstream, for apps that keep sessions in memory. |
+| `request_headers` | list | `[]` | Headers changed on the way to your app: `"Name: value"` sets a header, `"-Name"` removes one. At most 30. `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade` and other hop-by-hop headers can't be changed. |
+| `response_headers` | list | `[]` | The same, on the way back to the visitor, for example `"-X-Powered-By"` to hide what your app runs on. Applied after the [security header preset](#security-header-presets), so a rule here wins. |
 
 Notes:
 
 - A site's `domain` can be an IP address. It is then served over plain HTTP.
 - Requests for a hostname that no site uses get a `404` "Site not found" page. That includes requests to the server's bare IP address.
 - Wildcard hostnames such as `*.example.com` pass validation but **don't match any requests yet**. List each hostname in `aliases` instead.
-- An `https://` upstream must have a certificate that is valid for its hostname. Self-signed upstream certificates aren't supported yet; use `http://` on a private network or localhost.
+- An `https://` upstream must have a certificate that is valid for its hostname, unless `tls_skip_verify` is on.
+- WebSockets and HTTP/2 work without any setting.
+- For sites from the config file, the dashboard can change `rate_limit` (it's a protection setting) but not the reverse proxy settings, which stay in the file like `upstream`.
 
 ### What HostWall sends to your app
 
@@ -255,6 +287,15 @@ Compressed responses get `Vary: Accept-Encoding`, and a strong `ETag` becomes a 
 Set `compress: false` for a site whose app already compresses everything, or if you need byte-identical responses.
 
 ---
+
+## Rate limiting
+
+With `rate_limit` set, HostWall counts the requests each IP address makes to the site in each clock minute. Once an address goes over the limit:
+
+- In **block** mode it gets a `429` "Too many requests" page, with a `Retry-After` header, until the next minute starts.
+- In **monitor** mode its requests go through and are only recorded.
+
+The first request over the limit each minute is recorded on the Attacks page as **Rate limit exceeded**; the rest are refused the same way without filling the log. Addresses with an "Always allow" [access rule](./dashboard.md#access-rules) are never limited, and a site that is `off` isn't limited either. The limit applies to every request, including static files, so leave room for pages that load many images or scripts: 600 a minute (10 a second) is a reasonable start for a website, less for a login page or an API.
 
 ## Modes
 

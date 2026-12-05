@@ -1,7 +1,7 @@
 // Exceptions and Settings pages.
 import {
   h, clear, api, num, num1, bytes, duration, fullDate, relTime, toDate, skeleton, empty, errorBox, toast, reportError,
-  field, busy, formError, showFormError, confirmDialog, copyButton, openDialog, otpBoxes, passwordInputs,
+  field, busy, formError, showFormError, confirmDialog, copyButton, openDialog, otpBoxes, passwordInputs, siteNames,
 } from './lib.js';
 import { icon } from './icons.js';
 import { certLine } from './sites.js';
@@ -78,7 +78,7 @@ export async function renderSettings(main, ctx, { signOut }) {
   const info = h('div', { class: 'stack' }, skeleton('lines', 6), skeleton('lines', 4));
   const banner = h('div');
   clear(main,
-    h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Settings'), h('p', { class: 'page-sub' }, 'System status, listeners, certificates and your account.'))),
+    h('div', { class: 'page-head' }, h('div', null, h('h1', null, 'Settings'), h('p', { class: 'page-sub' }, 'System status, listeners, certificates, the block page and your account.'))),
     banner,
     h('div', { class: 'settings-grid' },
       info,
@@ -93,7 +93,8 @@ export async function renderSettings(main, ctx, { signOut }) {
           h('button', { class: 'btn btn-block', type: 'button', onClick: signOut }, icon('logout', { size: 14 }), 'Sign out')),
         requestLogCard(ctx),
         securityCard(ctx),
-        passwordCard())));
+        passwordCard())),
+    blockPageCard(ctx));
 
   try {
     const sys = await api('/api/system');
@@ -216,6 +217,127 @@ function requestLogCard(ctx) {
       if (ctx.alive) render(st);
     } catch (err) {
       if (ctx.alive) card.replaceChildren(h('h2', { class: 'h-sm' }, 'Request log'), errorBox(err, load));
+    }
+  }
+  load();
+  return card;
+}
+
+/**
+ * blockPageCard edits the text of the page blocked visitors see, for all
+ * sites or one site, with a live preview. Empty fields fall back to the
+ * all-sites text, then to the built-in text.
+ */
+function blockPageCard(ctx) {
+  const card = h('section', { class: 'card card-pad', id: 'block-page' }, h('h2', { class: 'h-sm' }, 'Block page'), skeleton('lines', 4));
+  let scope = '';
+  const render = (pages, defaults, names) => {
+    const err = formError();
+    const stored = () => pages[scope] || {};
+    const inherited = () => {
+      const all = scope ? (pages[''] || {}) : {};
+      return { title: all.title || defaults.title, message: all.message || defaults.message, contact: all.contact || '' };
+    };
+    const siteSel = h('select', { class: 'select' },
+      h('option', { value: '' }, pages[''] ? 'All sites (customised)' : 'All sites'),
+      names.map((n) => h('option', { value: n, selected: n === scope }, pages[n] ? `${n} (customised)` : n)));
+    const title = h('input', { type: 'text', maxlength: '80' });
+    const message = h('textarea', { rows: '4', maxlength: '600' });
+    const contact = h('input', { type: 'text', maxlength: '200', spellcheck: 'false', autocomplete: 'off' });
+    const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save');
+    const reset = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Use default text');
+    const pvTitle = h('h3');
+    const pvMsg = h('p');
+    const pvContact = h('p');
+    const pvHost = h('span');
+    const scopeNote = h('p', { class: 'muted small' });
+    const preview = () => {
+      const inh = inherited();
+      pvTitle.textContent = title.value.trim() || inh.title;
+      pvMsg.textContent = message.value.trim() || inh.message;
+      const c = contact.value.trim() || inh.contact;
+      pvContact.replaceChildren(...(c ? ['Think this is a mistake? ', h('a', { href: '#/settings', onClick: (e) => e.preventDefault() }, c)] : []));
+      pvContact.hidden = !c;
+      pvHost.textContent = `https://${scope || names[0] || 'example.com'}/…`;
+    };
+    const fill = () => {
+      const s = stored();
+      const inh = inherited();
+      title.value = s.title || '';
+      message.value = s.message || '';
+      contact.value = s.contact || '';
+      title.placeholder = inh.title;
+      message.placeholder = inh.message;
+      contact.placeholder = inh.contact || 'security@example.com or https://example.com/contact';
+      reset.hidden = !pages[scope];
+      scopeNote.textContent = scope
+        ? `Only for ${scope}. Empty fields use the all-sites text.`
+        : 'Used by every site that has no text of its own. Empty fields use the built-in text.';
+      showFormError(err, null);
+      preview();
+    };
+    for (const el of [title, message, contact]) el.addEventListener('input', preview);
+    siteSel.addEventListener('change', () => { scope = siteSel.value; fill(); });
+    const put = (btn, body, msg) => busy(btn, async () => {
+      showFormError(err, null);
+      try {
+        await api('/api/settings/block-page', { method: 'PUT', body: { site: scope, ...body } });
+        toast(msg, 'success');
+        load();
+      } catch (ex) { showFormError(err, ex); }
+    });
+    reset.addEventListener('click', async () => {
+      const ok = await confirmDialog({
+        title: 'Use the default text?',
+        text: scope ? `${scope} will show the all-sites block page again.` : 'Sites without their own text will show the built-in block page.',
+        confirm: 'Use default text',
+      });
+      if (ok) put(reset, {}, 'Block page text reset');
+    });
+    const form = h('form', {
+      class: 'form',
+      onSubmit: (e) => {
+        e.preventDefault();
+        const body = { title: title.value.trim(), message: message.value.trim(), contact: contact.value.trim() };
+        if (!body.title && !body.message && !body.contact) {
+          if (!pages[scope]) return showFormError(err, 'Enter a title, message or contact first.');
+          return put(save, {}, 'Block page text reset');
+        }
+        put(save, body, scope ? `Block page saved for ${scope}` : 'Block page saved');
+      },
+    },
+    field('Applies to', siteSel),
+    scopeNote,
+    field('Title', title),
+    field('Message', message),
+    field('Contact (optional)', contact, 'An email address or a link to a contact page, shown as "Think this is a mistake?".'),
+    err,
+    h('div', { class: 'form-actions' }, reset, save));
+    card.replaceChildren(
+      h('div', { class: 'card-title-row' }, h('h2', { class: 'h-sm' }, 'Block page'),
+        Object.keys(pages).length ? h('span', { class: 'badge badge-ok' }, h('span', { class: 'badge-dot' }), 'Customised') : h('span', { class: 'badge badge-off' }, 'Default')),
+      h('p', { class: 'muted small' }, 'What visitors see when a request is blocked, by an attack rule or by your ',
+        h('a', { class: 'link', href: '#/access' }, 'access rules'), '. Every block page also shows a reference you can search for on the Attacks page.'),
+      h('div', { class: 'bp-grid' },
+        form,
+        h('div', null,
+          h('div', { class: 'eyebrow bp-label' }, 'Preview'),
+          h('div', { class: 'bp-preview', role: 'img', 'aria-label': 'Preview of the block page' },
+            h('div', { class: 'bp-bar' }, h('i'), h('i'), h('i'), pvHost),
+            h('div', { class: 'bp-page' },
+              h('div', { class: 'bp-card' }, pvTitle, pvMsg, pvContact,
+                h('p', null, 'If you need help, give the site owner this reference: ', h('code', null, 'a1b2c3d4e5f6')),
+                h('footer', null, 'Protected by HostWall')))))));
+    fill();
+  };
+  async function load() {
+    try {
+      const [data, names] = await Promise.all([api('/api/settings/block-page'), siteNames(true).catch(() => [])]);
+      if (!ctx.alive) return;
+      if (scope && !names.includes(scope)) scope = '';
+      render(data.pages || {}, data.defaults || {}, names);
+    } catch (err) {
+      if (ctx.alive) card.replaceChildren(h('h2', { class: 'h-sm' }, 'Block page'), errorBox(err, load));
     }
   }
   load();

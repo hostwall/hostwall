@@ -1,0 +1,120 @@
+package storage
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/hostwall/hostwall/internal/config"
+)
+
+func TestAccessRules(t *testing.T) {
+	db := openTest(t)
+	ctx := context.Background()
+	id, err := db.SaveAccessRule(ctx, AccessRule{CIDR: "203.0.113.7/32", Action: AccessBlock, Note: "scanner", CreatedBy: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Same site and range: updated in place, not duplicated.
+	exp := time.Now().Add(time.Hour)
+	id2, err := db.SaveAccessRule(ctx, AccessRule{CIDR: "203.0.113.7/32", Action: AccessAllow, ExpiresAt: &exp})
+	if err != nil || id2 != id {
+		t.Fatalf("resave: %d %v", id2, err)
+	}
+	if _, err := db.SaveAccessRule(ctx, AccessRule{Site: "shop.test", CIDR: "203.0.113.7/32", Action: AccessBlock}); err != nil {
+		t.Fatal(err)
+	}
+	rules, err := db.AccessRules(ctx)
+	if err != nil || len(rules) != 2 {
+		t.Fatalf("rules %v %v", rules, err)
+	}
+	r, err := db.AccessRule(ctx, id)
+	if err != nil || r.Action != AccessAllow || r.ExpiresAt == nil || r.ExpiresAt.Unix() != exp.Unix() || r.Expired(time.Now()) {
+		t.Fatalf("rule %+v %v", r, err)
+	}
+	if !r.Expired(exp.Add(time.Second)) {
+		t.Fatal("Expired after the expiry time")
+	}
+	if err := db.DeleteAccessRule(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteAccessRule(ctx, id); err != ErrNotFound {
+		t.Fatalf("second delete: %v", err)
+	}
+	// Deleting a site removes its rules.
+	if err := db.SaveSite(ctx, config.Site{Domain: "shop.test", Upstream: config.StringList{"localhost:3000"}, Mode: "block"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteSite(ctx, "shop.test"); err != nil {
+		t.Fatal(err)
+	}
+	if rules, _ := db.AccessRules(ctx); len(rules) != 0 {
+		t.Fatalf("site rules left after delete: %v", rules)
+	}
+	// Prune removes rules that expired over a day ago.
+	old := time.Now().Add(-48 * time.Hour)
+	if _, err := db.SaveAccessRule(ctx, AccessRule{CIDR: "192.0.2.1/32", Action: AccessBlock, ExpiresAt: &old}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Prune(ctx, 30, 7); err != nil {
+		t.Fatal(err)
+	}
+	if rules, _ := db.AccessRules(ctx); len(rules) != 0 {
+		t.Fatalf("expired rule not pruned: %v", rules)
+	}
+}
+
+func TestAuditLog(t *testing.T) {
+	db := openTest(t)
+	ctx := context.Background()
+	for _, e := range []AuditEntry{
+		{Actor: "admin", IP: "127.0.0.1", Action: "auth.login"},
+		{Actor: "admin", Action: "site.update", Target: "shop.example.com", Details: "mode monitor → block"},
+		{Actor: "cli", Action: "site.create", Target: "blog_1.example.com"},
+	} {
+		if err := db.AddAudit(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := db.AuditLog(ctx, AuditFilter{})
+	if err != nil || len(all) != 3 || all[0].Action != "site.create" || all[0].Time.IsZero() {
+		t.Fatalf("all %+v %v", all, err)
+	}
+	if site, _ := db.AuditLog(ctx, AuditFilter{Action: "site"}); len(site) != 2 {
+		t.Fatalf("action prefix: %+v", site)
+	}
+	// "_" and "%" are literal in search.
+	if q, _ := db.AuditLog(ctx, AuditFilter{Q: "blog_1"}); len(q) != 1 {
+		t.Fatalf("search: %+v", q)
+	}
+	if q, _ := db.AuditLog(ctx, AuditFilter{Q: "blog%"}); len(q) != 0 {
+		t.Fatalf("wildcard not escaped: %+v", q)
+	}
+	page, _ := db.AuditLog(ctx, AuditFilter{Before: all[0].ID, Limit: 1})
+	if len(page) != 1 || page[0].ID != all[1].ID {
+		t.Fatalf("paging: %+v", page)
+	}
+}
+
+func TestBlockPages(t *testing.T) {
+	db := openTest(t)
+	ctx := context.Background()
+	if p, err := db.BlockPages(ctx); err != nil || len(p) != 0 {
+		t.Fatalf("empty: %v %v", p, err)
+	}
+	if err := db.SaveBlockPage(ctx, "", BlockPage{Title: "Denied"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveBlockPage(ctx, "a.test", BlockPage{Contact: "x@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := db.BlockPages(ctx)
+	if p[""].Title != "Denied" || p["a.test"].Contact != "x@example.com" {
+		t.Fatalf("pages %+v", p)
+	}
+	_ = db.SaveBlockPage(ctx, "", BlockPage{})
+	_ = db.SaveBlockPage(ctx, "a.test", BlockPage{})
+	if v, _ := db.Setting(ctx, KeyBlockPages); v != "" {
+		t.Fatalf("setting left after clearing: %q", v)
+	}
+}

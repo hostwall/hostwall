@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS requests (
   action      TEXT NOT NULL,
   inspected   INTEGER NOT NULL,
   user_agent  TEXT NOT NULL,
-  referer     TEXT NOT NULL
+  referer     TEXT NOT NULL,
+  country     TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS requests_ts ON requests(ts);
 CREATE INDEX IF NOT EXISTS requests_site ON requests(site, id);
@@ -110,11 +111,33 @@ CREATE TABLE IF NOT EXISTS events (
   category   TEXT NOT NULL,
   score      INTEGER NOT NULL,
   rule_ids   TEXT NOT NULL,
-  details    TEXT NOT NULL
+  details    TEXT NOT NULL,
+  country    TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
 CREATE INDEX IF NOT EXISTS events_site_ts ON events(site, ts);
 CREATE INDEX IF NOT EXISTS events_request ON events(request_id);
+CREATE TABLE IF NOT EXISTS access_rules (
+  id         INTEGER PRIMARY KEY,
+  site       TEXT NOT NULL DEFAULT '',
+  cidr       TEXT NOT NULL,
+  country    TEXT NOT NULL DEFAULT '',
+  action     TEXT NOT NULL,
+  note       TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS audit (
+  id      INTEGER PRIMARY KEY,
+  ts      INTEGER NOT NULL,
+  actor   TEXT NOT NULL,
+  ip      TEXT NOT NULL DEFAULT '',
+  action  TEXT NOT NULL,
+  target  TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
 CREATE TABLE IF NOT EXISTS stats (
   minute     INTEGER NOT NULL,
   site       TEXT NOT NULL,
@@ -146,7 +169,14 @@ func Open(dataDir string) (*DB, error) {
 		return nil, fmt.Errorf("open database %s: %w", path, err)
 	}
 	// Columns added after the first schema; "duplicate column" means done.
-	for _, m := range []string{`ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0`} {
+	for _, m := range []string{
+		`ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE requests ADD COLUMN country TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE events ADD COLUMN country TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE access_rules ADD COLUMN country TEXT NOT NULL DEFAULT ''`,
+		`DROP INDEX IF EXISTS access_rules_site_cidr`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS access_rules_target ON access_rules(site, cidr, country)`,
+	} {
 		if _, err := sqlDB.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			sqlDB.Close()
 			return nil, fmt.Errorf("upgrade database %s: %w", path, err)
@@ -249,7 +279,7 @@ func (d *DB) SaveSite(ctx context.Context, s config.Site) error {
 	return err
 }
 
-// DeleteSite removes a dashboard site and its exceptions.
+// DeleteSite removes a dashboard site, its exceptions and its access rules.
 func (d *DB) DeleteSite(ctx context.Context, domain string) error {
 	res, err := d.sql.ExecContext(ctx, `DELETE FROM sites WHERE domain = ?`, domain)
 	if err != nil {
@@ -258,7 +288,10 @@ func (d *DB) DeleteSite(ctx context.Context, domain string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	_, err = d.sql.ExecContext(ctx, `DELETE FROM exceptions WHERE site = ?`, domain)
+	if _, err = d.sql.ExecContext(ctx, `DELETE FROM exceptions WHERE site = ?`, domain); err != nil {
+		return err
+	}
+	_, err = d.sql.ExecContext(ctx, `DELETE FROM access_rules WHERE site = ?`, domain)
 	return err
 }
 
@@ -547,13 +580,20 @@ func (d *DB) DeleteException(ctx context.Context, id int64) error {
 // ---------- maintenance ----------
 
 // Prune deletes events older than eventDays, requests older than
-// requestDays (and beyond MaxRequestRows), and stats older than 90 days.
+// requestDays (and beyond MaxRequestRows), stats older than 90 days, audit
+// entries older than AuditKeepDays and access rules that expired a day ago.
 func (d *DB) Prune(ctx context.Context, eventDays, requestDays int) error {
 	if err := d.PruneRequests(ctx, requestDays); err != nil {
 		return err
 	}
 	cutoff := time.Now().AddDate(0, 0, -eventDays).UnixMilli()
 	if _, err := d.sql.ExecContext(ctx, `DELETE FROM events WHERE ts < ?`, cutoff); err != nil {
+		return err
+	}
+	if _, err := d.sql.ExecContext(ctx, `DELETE FROM audit WHERE ts < ?`, time.Now().AddDate(0, 0, -AuditKeepDays).UnixMilli()); err != nil {
+		return err
+	}
+	if _, err := d.sql.ExecContext(ctx, `DELETE FROM access_rules WHERE expires_at > 0 AND expires_at < ?`, time.Now().Add(-24*time.Hour).Unix()); err != nil {
 		return err
 	}
 	statsCutoff := time.Now().AddDate(0, 0, -90).Unix() / 60

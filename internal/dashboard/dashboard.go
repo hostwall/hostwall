@@ -18,6 +18,8 @@ import (
 
 	"github.com/hostwall/hostwall/internal/auth"
 	"github.com/hostwall/hostwall/internal/config"
+	"github.com/hostwall/hostwall/internal/geoip"
+	"github.com/hostwall/hostwall/internal/recorder"
 	"github.com/hostwall/hostwall/internal/storage"
 	"github.com/hostwall/hostwall/internal/tlsmgr"
 )
@@ -56,6 +58,10 @@ type Options struct {
 	Version           string
 	SecureCookies     bool   // set when the dashboard is served over HTTPS
 	OnPasswordChanged func() // called when a user replaces their password
+	// Geo looks up countries; nil when geolocation is off.
+	Geo *geoip.Manager
+	// Live returns requests per second for the last minute; may be nil.
+	Live func() []recorder.LivePoint
 }
 
 // Server is the dashboard HTTP handler.
@@ -64,6 +70,8 @@ type Server struct {
 	mux    *http.ServeMux
 	totp   *auth.TOTPVerifier
 	logins *auth.Limiter // per client IP
+	// analytics caches Analytics page results for a few seconds.
+	analytics analyticsCache
 	// userLogins is per account and much looser, so one attacker can't lock
 	// the admin out; it only slows guessing spread across many IPs.
 	userLogins *auth.Limiter
@@ -120,6 +128,15 @@ func New(o Options) *Server {
 	priv("POST /api/events/{id}/allow", s.handleAllow)
 	priv("GET /api/exceptions", s.handleExceptions)
 	priv("DELETE /api/exceptions/{id}", s.handleExceptionDelete)
+	priv("GET /api/access", s.handleAccess)
+	priv("POST /api/access", s.handleAccessCreate)
+	priv("DELETE /api/access/{id}", s.handleAccessDelete)
+	priv("GET /api/audit", s.handleAudit)
+	priv("GET /api/geo", s.handleGeo)
+	priv("GET /api/live", s.handleLive)
+	priv("GET /api/analytics", s.handleAnalytics)
+	priv("GET /api/settings/block-page", s.handleBlockPage)
+	priv("PUT /api/settings/block-page", s.handleBlockPageSave)
 	priv("GET /api/system", s.handleSystem)
 	pub("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API endpoint")

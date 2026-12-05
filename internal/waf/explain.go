@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/hostwall/hostwall/internal/geoip"
 	"github.com/hostwall/hostwall/internal/storage"
 )
 
@@ -82,6 +83,19 @@ type Explanation struct {
 // Explain describes why a request was blocked (or would have been).
 func Explain(e storage.Event) Explanation {
 	ex := Explanation{Title: e.Category}
+	if e.Category == storage.CategoryRateLimited {
+		ex.Summary = fmt.Sprintf("The address %s sent more than %d requests in one minute, the limit for this site.", e.ClientIP, e.Details.RateLimit)
+		ex.Details = []string{"Only the first request over the limit is recorded each minute; the rest are refused the same way."}
+		if e.Action == storage.ActionMonitored {
+			ex.Advice = "The site is in monitor mode, so the requests were allowed. If this is a real visitor or a service you use, raise the rate limit in the site's settings or always allow the address."
+		} else {
+			ex.Advice = "The address can send requests again when the next minute starts. If it's a service you trust, always allow it on the Access page or raise the site's rate limit."
+		}
+		return ex
+	}
+	if e.Details.AccessRule != 0 || e.Category == storage.CategoryBlockedIP || e.Category == storage.CategoryBlockedCountry {
+		return explainAccess(e, ex)
+	}
 	if c, ok := categoryByName(e.Category); ok {
 		ex.Summary = c.summary
 	} else {
@@ -110,6 +124,34 @@ func Explain(e storage.Event) Explanation {
 		ex.Advice = "The site is in monitor mode, so this request was allowed. If it was a real visitor or your own app, choose \"Allow this\" so it won't be blocked when you switch to block mode."
 	default:
 		ex.Advice = "If this was a real visitor or your own app, choose \"Allow this\" to create a narrow exception."
+	}
+	return ex
+}
+
+// explainAccess describes a request refused by an IP block rule.
+func explainAccess(e storage.Event, ex Explanation) Explanation {
+	where := "all sites"
+	if e.Details.AccessSite != "" {
+		where = e.Details.AccessSite
+	}
+	if cc := e.Details.AccessCountry; cc != "" {
+		ex.Summary = fmt.Sprintf("The visitor's IP address %s is in %s, a country on your block list.", e.ClientIP, geoip.Name(cc))
+		ex.Details = []string{fmt.Sprintf("Access rule: block %s (%s) on %s.", geoip.Name(cc), cc, where)}
+		if e.Action == storage.ActionMonitored {
+			ex.Advice = "The site is in monitor mode, so this request was allowed. It will be refused once the site is in block mode."
+		} else {
+			ex.Advice = "To let this visitor in, add an \"Always allow\" rule for their address, or remove the country rule on the Access page."
+		}
+		return ex
+	}
+	ex.Summary = fmt.Sprintf("The visitor's IP address %s is on your block list.", e.ClientIP)
+	if e.Details.AccessCIDR != "" {
+		ex.Details = []string{fmt.Sprintf("Access rule: block %s on %s.", e.Details.AccessCIDR, where)}
+	}
+	if e.Action == storage.ActionMonitored {
+		ex.Advice = "The site is in monitor mode, so this request was allowed. It will be refused once the site is in block mode."
+	} else {
+		ex.Advice = "To let this address in again, remove the rule on the Access page."
 	}
 	return ex
 }

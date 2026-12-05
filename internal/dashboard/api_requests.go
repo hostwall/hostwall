@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,6 +18,7 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request, _ storag
 	f := storage.RequestFilter{
 		Site:     q.Get("site"),
 		ClientIP: strings.TrimSpace(q.Get("ip")),
+		Country:  q.Get("country"),
 		Method:   q.Get("method"),
 		Action:   q.Get("action"),
 		Search:   strings.TrimSpace(q.Get("q")),
@@ -42,6 +44,7 @@ func (s *Server) handleRequests(w http.ResponseWriter, r *http.Request, _ storag
 	if len(list) == f.Limit {
 		next = list[len(list)-1].ID
 	}
+	s.fillRequestCountries(list)
 	snap := s.o.Backend.Snapshot()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"requests":    nonNil(list),
@@ -67,6 +70,9 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, _ storage
 	if err != nil {
 		s.internalError(w, "database error", err)
 		return
+	}
+	if req.Country == "" {
+		req.Country = s.country(req.ClientIP)
 	}
 	eventID, err := s.o.DB.EventIDForRequest(r.Context(), req.RequestID)
 	if err != nil {
@@ -106,7 +112,7 @@ func (s *Server) handleRequestLogSettings(w http.ResponseWriter, r *http.Request
 
 // handleRequestLogSave turns the request log on or off and sets how long it
 // is kept. Saved in the database; it takes precedence over the config file.
-func (s *Server) handleRequestLogSave(w http.ResponseWriter, r *http.Request, _ storage.User) {
+func (s *Server) handleRequestLogSave(w http.ResponseWriter, r *http.Request, u storage.User) {
 	var in struct {
 		Enabled bool `json:"enabled"`
 		Days    int  `json:"days"`
@@ -127,13 +133,19 @@ func (s *Server) handleRequestLogSave(w http.ResponseWriter, r *http.Request, _ 
 		s.internalError(w, "could not save", err)
 		return
 	}
+	detail := "off"
+	if in.Enabled {
+		detail = fmt.Sprintf("on, kept for %d days", in.Days)
+	}
+	s.audit(r, u.Email, "settings.request_log", "", detail)
 	s.reloadAndRespond(w, ctx, map[string]any{})
 }
 
 // handleRequestLogReset goes back to the config file's settings.
-func (s *Server) handleRequestLogReset(w http.ResponseWriter, r *http.Request, _ storage.User) {
+func (s *Server) handleRequestLogReset(w http.ResponseWriter, r *http.Request, u storage.User) {
 	ctx := r.Context()
 	_ = s.o.DB.DeleteSetting(ctx, storage.KeyRequestLog)
 	_ = s.o.DB.DeleteSetting(ctx, storage.KeyRequestLogDays)
+	s.audit(r, u.Email, "settings.request_log", "", "back to the config file")
 	s.reloadAndRespond(w, ctx, map[string]any{})
 }

@@ -9,10 +9,10 @@ Go packages that make up the hostwall binary. They are internal so the API can c
 | `version` | Build information (`hostwall version`) |
 | `config` | YAML config loading and strict validation, trusted proxy lists |
 | `server` | Wires everything together: listeners, live reload with rollback, watcher, shutdown |
-| `proxy` | Reverse proxy: routing table, real client IP, block and error pages, security headers |
+| `proxy` | Reverse proxy: routing table, real client IP, IP access rules, block and error pages, security headers |
 | `waf` | Coraza + OWASP CRS integration, per-site settings, exceptions, plain-language explanations |
 | `tlsmgr` | Automatic HTTPS with certmagic, certificate status |
-| `storage` | Built-in SQLite: settings, users, sessions, sites, exceptions, events, stats |
+| `storage` | Built-in SQLite: settings, users, sessions, sites, exceptions, access rules, audit log, events, stats, request log |
 | `recorder` | Buffers events and stats off the request path; Prometheus metrics |
 | `auth` | Passwords, sessions, setup codes, TOTP 2FA, sign-in rate limits |
 | `dashboard` | JSON API and the embedded web UI (`dashboard/web`, plain JavaScript, no build step) |

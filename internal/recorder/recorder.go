@@ -40,9 +40,22 @@ type Recorder struct {
 	droppedReqs atomic.Int64
 	logRequests atomic.Bool
 
+	// Country, if set, adds the visitor's country to events and request log
+	// entries as they are written, off the request path. Set it before Run.
+	Country func(ip string) string
+
 	mu      sync.Mutex
 	pending map[statKey]*storage.StatRow
 	metrics map[string]*siteMetrics
+	live    [liveSeconds]liveSlot
+}
+
+// liveSeconds is how far back Live reports.
+const liveSeconds = 60
+
+type liveSlot struct {
+	sec               int64
+	requests, blocked int64
 }
 
 type statKey struct {
@@ -85,6 +98,15 @@ func (r *Recorder) Request(o Outcome) {
 		r.metrics[o.Site] = m
 	}
 	row.Requests++
+	now := time.Now().Unix()
+	slot := &r.live[now%liveSeconds]
+	if slot.sec != now {
+		*slot = liveSlot{sec: now}
+	}
+	slot.requests++
+	if o.Blocked {
+		slot.blocked++
+	}
 	switch {
 	case o.Blocked:
 		row.Blocked++
@@ -168,12 +190,12 @@ func (r *Recorder) Run(ctx context.Context) {
 	for {
 		select {
 		case e := <-r.events:
-			batch = append(batch, e)
+			batch = append(batch, r.withCountry(e))
 			if len(batch) >= 200 {
 				flushEvents()
 			}
 		case l := <-r.requests:
-			reqs = append(reqs, l)
+			reqs = append(reqs, r.reqWithCountry(l))
 			if len(reqs) >= 1000 {
 				flushRequests()
 			}
@@ -195,10 +217,10 @@ func (r *Recorder) Run(ctx context.Context) {
 			for {
 				select {
 				case e := <-r.events:
-					batch = append(batch, e)
+					batch = append(batch, r.withCountry(e))
 					continue
 				case l := <-r.requests:
-					reqs = append(reqs, l)
+					reqs = append(reqs, r.reqWithCountry(l))
 					continue
 				default:
 				}
@@ -210,6 +232,44 @@ func (r *Recorder) Run(ctx context.Context) {
 			return
 		}
 	}
+}
+
+func (r *Recorder) withCountry(e storage.Event) storage.Event {
+	if e.Country == "" && r.Country != nil {
+		e.Country = r.Country(e.ClientIP)
+	}
+	return e
+}
+
+func (r *Recorder) reqWithCountry(l storage.RequestLog) storage.RequestLog {
+	if l.Country == "" && r.Country != nil {
+		l.Country = r.Country(l.ClientIP)
+	}
+	return l
+}
+
+// LivePoint is one second of traffic.
+type LivePoint struct {
+	Time     int64 `json:"t"` // Unix seconds
+	Requests int64 `json:"requests"`
+	Blocked  int64 `json:"blocked"`
+}
+
+// Live returns requests per second for the last minute, oldest first. It
+// works whether or not the request log is on.
+func (r *Recorder) Live() []LivePoint {
+	now := time.Now().Unix()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]LivePoint, 0, liveSeconds)
+	for s := now - liveSeconds + 1; s <= now; s++ {
+		p := LivePoint{Time: s}
+		if slot := r.live[s%liveSeconds]; slot.sec == s {
+			p.Requests, p.Blocked = slot.requests, slot.blocked
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 func (r *Recorder) flushStats() {

@@ -254,6 +254,9 @@ func cmdSite(args []string, stdout io.Writer) error {
 		}
 		return config.Site{}, false
 	}
+	cliAudit := func(action, target, details string) {
+		_ = db.AddAudit(ctx, storage.AuditEntry{Actor: "cli", Action: action, Target: target, Details: details})
+	}
 	save := func(s config.Site, replacing string) error {
 		var all []config.Site
 		for _, o := range sites {
@@ -296,6 +299,7 @@ func cmdSite(args []string, stdout io.Writer) error {
 		if err := save(s, ""); err != nil {
 			return err
 		}
+		cliAudit("site.create", strings.ToLower(pos[0]), "app "+*upstream)
 		fmt.Fprintf(stdout, "✔ Added %s → %s\n", strings.ToLower(pos[0]), *upstream)
 	case "mode":
 		if len(pos) != 2 {
@@ -324,13 +328,16 @@ func cmdSite(args []string, stdout io.Writer) error {
 			if err := db.BumpConfigVersion(ctx); err != nil {
 				return err
 			}
+			cliAudit("site.update", s.Domain, fmt.Sprintf("mode %s → %s", s.Mode, m))
 			fmt.Fprintf(stdout, "✔ %s is now in %s mode (overrides %s; reset it in the dashboard)\n", s.Domain, m, cfg.Path)
 			return nil
 		}
+		old := s.Mode
 		s.Mode = pos[1]
 		if err := save(s, s.Domain); err != nil {
 			return err
 		}
+		cliAudit("site.update", s.Domain, fmt.Sprintf("mode %s → %s", old, strings.ToLower(pos[1])))
 		fmt.Fprintf(stdout, "✔ %s is now in %s mode\n", s.Domain, pos[1])
 	case "remove":
 		if len(pos) != 1 {
@@ -350,6 +357,7 @@ func cmdSite(args []string, stdout io.Writer) error {
 		if err := db.BumpConfigVersion(ctx); err != nil {
 			return err
 		}
+		cliAudit("site.delete", s.Domain, "")
 		fmt.Fprintf(stdout, "✔ Removed %s\n", s.Domain)
 	default:
 		fmt.Fprint(stdout, siteUsage)
@@ -674,6 +682,7 @@ func cmdAdmin(args []string, stdout io.Writer) error {
 	if err := db.ResetUser(context.Background(), server.AdminUser, hash); err != nil {
 		return err
 	}
+	_ = db.AddAudit(context.Background(), storage.AuditEntry{Actor: "cli", Action: "account.reset", Target: server.AdminUser, Details: "new password, 2FA off, everyone signed out"})
 	_ = server.WriteInitialAdmin(cfg.Server.DataDir, password)
 	fmt.Fprintf(stdout, "✔ Admin access reset (2FA is off; everyone was signed out).\n\n  Username: %s\n  Password: %s\n\nYou'll choose a new password when you sign in.\n", server.AdminUser, password)
 	return nil

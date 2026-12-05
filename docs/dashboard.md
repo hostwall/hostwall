@@ -19,19 +19,53 @@ The Overview page shows how your sites are doing at a glance. Choose the time ra
 
 - **Needs attention:** a banner appears when something is wrong, such as a failed certificate or a configuration change that couldn't be applied.
 - **Getting started:** until you've finished, a checklist walks you through adding a site, pointing your domain, getting HTTPS, sending a test attack and switching to block mode. You can hide it.
+- **Insights:** once you're set up, what HostWall noticed in plain language, with a button to act on it. See [Insights](#insights).
 - **Key numbers:** requests, blocked attacks, attacks that would be blocked in monitor mode, and the attack rate, each with a small trend chart and the change from the previous period.
 - **Traffic:** a chart of allowed, would-block and blocked requests over time. Switch to **Attacks only** to zoom in on attacks.
+- **Where attacks come from:** a world map shaded by the number of attacks from each country, with the top countries beside it. Click a country to see its attacks.
 - **Attack types:** the most common categories, such as SQL injection or path traversal.
-- **Top attacking IPs** and **Most attacked paths:** click one to see its attacks.
+- **Top attacking IPs** (with their country) and **Most attacked paths:** click one to see its attacks.
 - **Recent attacks:** a live feed of the newest blocked and flagged requests.
+
+## Analytics
+
+The Analytics page shows who visits your sites, from where, and what needs your attention. It's built from the [request log](./configuration.md#request-log), so it covers the last `request_log_days` (3 days by default). Choose a site and a time range at the top.
+
+- **Insights** (see below).
+- **Key numbers:** requests, visitors (distinct address and browser pairs), unique IP addresses and countries, the share blocked, 4xx and 5xx responses, average response time and data served.
+- **Live requests:** requests per second over the last minute, updated every 2 seconds. Blocked requests are the red line.
+- **Status codes** your sites answered. Click one to see those requests.
+- **Where visitors come from:** a world map of requests or blocked requests per country, with the top 10 listed. Click a country to see its requests.
+- **Browsers and bots:** browsers, search engine bots, scripts (such as curl) and security scanners, recognised from the user agent.
+- **Most requested paths** (blocked requests left out), **Referrers** (other sites that send you visitors) and **Sites**.
+
+### Insights
+
+Insights are short findings in plain language, each with a button to act on. They appear at the top of Analytics and Overview. HostWall looks for:
+
+- one address behind many attacks (**Block this IP**);
+- most attacks coming from a country you get little real traffic from (**Block country**);
+- sites in monitor mode that would have blocked attacks;
+- attacks rising or falling sharply compared with the period before;
+- many server errors (5xx) or client errors (4xx) from your app;
+- security scanners, and a large share of bot traffic;
+- slow responses;
+- the request log or geolocation being off.
+
+When nothing needs attention, Insights says so.
 
 ## Sites
 
 The Sites page lists every protected site with its domain and aliases, its upstream, its mode, its HTTPS certificate state and its traffic over the last 24 hours (requests, blocked, would block).
 
-- **Add site:** domain, app address, a connection check (DNS and app reachability) and the protection mode. **Advanced settings** has HTTPS, security headers, the paranoia level and what to do if inspection fails. See [Add a site](./add-a-site.md).
+- **Add site** opens its own page, with a connection check (DNS and app reachability) beside the settings. See [Add a site](./add-a-site.md).
+  - **Where your app runs:** the app address, load balancing (when there are several), the host header sent to the app, and whether to verify an `https://` app's certificate.
+  - **Protection:** mode, paranoia level and a **rate limit per IP address**.
+  - **Reverse proxy:** response timeout, largest upload, headers sent to your app and to visitors, and compression.
+  - **Advanced:** HTTPS, security headers, what to do if inspection fails, paths to skip, the request log and static file inspection.
+  See the [site options](./configuration.md#sites) for what each one does.
 - **Off / Monitor / Block switch:** changes the site's mode immediately, on every site. **Monitor** logs attacks without blocking them; **Off** stops inspection (it asks you to confirm). See [Monitor vs block mode](./monitor-mode.md).
-- **Edit:** change the upstream, aliases or advanced settings: HTTPS, security headers, paranoia level, what to do if inspection fails, **paths to skip**, **log every request**, **inspect static files** and **compress responses**. See the [site options](./configuration.md#sites). A site's domain can't be changed; add a new site instead.
+- **Edit** opens the site's settings page, which also shows its status and traffic for the last 24 hours, links to its attacks, requests and analytics, and **Delete site**. Change the upstream, aliases or advanced settings: HTTPS, security headers, paranoia level, what to do if inspection fails, **paths to skip**, **log every request**, **inspect static files** and **compress responses**. See the [site options](./configuration.md#sites). A site's domain can't be changed; add a new site instead.
 - **Sites from the config file** can be edited too, except their domain, aliases, app address and HTTPS, which stay in the file. Your changes are layered on top of the file and the card shows **Changed here**; the reset button goes back to the file's settings. See [File sites and dashboard sites](./configuration.md#file-sites-and-dashboard-sites).
 - **Delete:** removes a dashboard site. HostWall stops answering for its hostnames. Sites from the config file are removed by deleting them from the file.
 
@@ -47,9 +81,11 @@ The Attacks page lists security events, newest first: every request that was blo
 
 - **What it detected:** the attack type and a plain-language explanation of why the request was (or would be) blocked.
 - **Matched rules:** each OWASP CRS rule that matched, where it matched (for example parameter `id` or header `User-Agent`), the matched value and the anomaly score.
-- **Visitor:** client IP, user agent, request ID and event ID, with copy buttons and a link to all attacks from the same IP.
+- **Visitor:** client IP, user agent, request ID and event ID, with copy buttons, a link to all attacks from the same IP, and **Block this IP** (see [Access rules](#access-rules)).
 - **Request:** method, URL with decoded query parameters, the recorded request headers, and **Copy as cURL** to reproduce it.
 - **Allow this:** create an exception if the request was legitimate. Choose **Only this field on this path** (safest), **These rules on this path**, or **These rules on the whole site** (widest). See [Handling false positives](./false-positives.md).
+
+Requests refused because the address is on your block list show **IP on block list** as the type. Their detail page shows the rule instead of matched attack rules, and **Unblock** removes it.
 
 ## Requests
 
@@ -57,9 +93,24 @@ The Requests page shows every request your sites received, newest first: time, s
 
 - **Live:** new requests appear at the top every few seconds. Click **Live** to pause.
 - **Filters:** site, status class (2xx to 5xx), result and method, and a search box that matches the path, user agent, request ID or an exact IP. Filters are kept in the URL, so you can bookmark or share a view.
-- **Details:** click a row for the full URL, timings (total and WAF), response size, user agent, referer and request ID, a **cURL** command to replay it, **Requests from this IP**, and a link to the attack if the request was flagged.
+- **Details:** click a row for the full URL, timings (total and WAF), response size, user agent, referer and request ID, a **cURL** command to replay it, **Block this IP**, **Requests from this IP**, and a link to the attack if the request was flagged.
 
 The attack detail page links to **All requests from this IP**, to see what else a client did. Whether requests are recorded, and for how long, is set under **Settings → Request log** or in the [config file](./configuration.md#request-log).
+
+## Access rules
+
+The Access rules page blocks IP addresses, ranges and countries, or always lets trusted addresses through. Click **Add rule**, or use **Block this IP** on an attack or a request.
+
+- **Block:** requests from the address get the [block page](#block-page) with status 403, and appear on the Attacks page as **IP on block list**.
+- **Always allow:** requests from the address skip attack inspection. Use it only for addresses you trust, such as your office or an uptime monitor.
+- **Block country:** every visitor whose address is in the country gets the block page, and the request appears on the Attacks page as **Country on block list**. Search engines crawling from there are blocked too, so use it for countries you don't serve. Country rules need [geolocation](./configuration.md#geolocation).
+- **Address or range:** a single IPv4 or IPv6 address, or a range in CIDR form such as `203.0.113.0/24`. Ranges can't be wider than /8 for IPv4 or /16 for IPv6.
+- **Applies to:** one site, or all sites.
+- **Expires:** never, or after 1 hour to 90 days. Expired rules stop applying at once, stay listed (dimmed) for a day, then are deleted.
+
+Address rules are checked before country rules, and "always allow" wins over "block", so an allowed address gets in even from a blocked country. A site in monitor mode only records requests from blocked addresses and lets them through; a site that is off ignores access rules. The dashboard itself is never blocked, but if a rule covers your own address you are warned, because you may be locked out of your sites.
+
+Rules are stored in the database, included in [backups](./backups.md), and apply within a couple of seconds.
 
 ## Exceptions
 
@@ -69,21 +120,44 @@ Delete an exception to turn those rules back on. The change applies within a cou
 
 Exceptions are stored in the database and included in [backups](./backups.md).
 
+## Activity
+
+The Activity page is the audit log: who changed what, and when, grouped by day. It records:
+
+- sign-ins, failed sign-ins and sign-outs, password changes, and turning two-factor sign-in on or off
+- sites added, changed (with what changed, for example `mode block → monitor`), reset to the config file or deleted
+- exceptions and access rules added or deleted
+- changes to the request log and block page settings
+- changes made with the `hostwall` command (`site add`, `site mode`, `site remove`, `admin reset`), shown as **Command line**
+
+Each entry shows the user and their IP address. Filter by kind (**Sign-ins**, **Sites**, **Access**, **Exceptions**, **Settings**, **Account**) or search by site, IP, user or details. Entries are kept for 365 days.
+
 ## Settings and security
 
 The Settings page shows the system's status and your account.
 
 - **Account:** your username and **Change password**. Changing your password signs out your other sessions. The password must be at least 10 characters.
+- **Block page:** see [below](#block-page).
 - **Request log:** turn recording of every request on or off and choose how long it is kept (1 to 90 days). A value set here takes precedence over the config file; **Use config file** goes back to it.
 - **Two-factor sign-in:** click **Turn on two-factor sign-in**, scan the QR code with an authenticator app (or type the setup key), and enter the 6-digit code. Once it's on, every sign-in asks for a code. Turning it off needs your password and a current code.
 - **System:** version, uptime, memory use, database size, when the configuration last changed, and any error from the last change.
 - **Listeners:** the HTTP, HTTPS, dashboard and metrics addresses, defaults for new sites, and trusted proxies.
 - **Certificates:** every HTTPS certificate with its issuer, expiry date and state.
 
+### Block page
+
+**Settings → Block page** sets the text visitors see when a request is blocked, by an attack rule or by an access rule:
+
+- **Title** (up to 80 characters) and **Message** (up to 600 characters).
+- **Contact** (optional): an email address or an `http(s)` link, shown as "Think this is a mistake?".
+
+Choose **All sites** or one site under **Applies to**. A site's text takes precedence over the all-sites text, field by field, and empty fields fall back to the built-in text. The preview updates as you type. **Use default text** removes the customisation. Every block page also shows a reference you can search for on the Attacks page.
+
 ### Keeping the dashboard safe
 
 - Keep it on `127.0.0.1` and use an SSH tunnel. That's the default.
 - Turn on two-factor sign-in.
+- Check the [Activity](#activity) page for sign-ins you don't recognise.
 - If you must expose it, allow only your own IP in the firewall. See [Dashboard access](./configuration.md#dashboard-access).
 - After 5 failed sign-ins within 15 minutes from one IP address, sign-in from that address is blocked for 15 minutes. Each account also has a much higher limit (100 failures in 15 minutes) that slows down guessing spread over many addresses, without letting one attacker lock you out.
 - Lost your password or phone? Run `sudo hostwall admin reset` on the server. See [First sign-in](./first-sign-in.md#lost-your-password-or-phone).

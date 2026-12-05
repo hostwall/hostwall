@@ -1,0 +1,113 @@
+package dashboard
+
+import (
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/hostwall/hostwall/internal/config"
+	"github.com/hostwall/hostwall/internal/storage"
+)
+
+// audit records an administrator action for the Activity page. Failures
+// are logged, never shown: the change itself already happened.
+func (s *Server) audit(r *http.Request, actor, action, target, details string) {
+	err := s.o.DB.AddAudit(r.Context(), storage.AuditEntry{Actor: actor, IP: clientKey(r), Action: action, Target: target, Details: details})
+	if err != nil {
+		s.o.Log.Warn("could not write audit entry", "action", action, "err", err)
+	}
+}
+
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request, _ storage.User) {
+	q := r.URL.Query()
+	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	list, err := s.o.DB.AuditLog(r.Context(), storage.AuditFilter{
+		Before: before, Action: q.Get("action"), Q: strings.TrimSpace(q.Get("q")), Limit: limit,
+	})
+	if err != nil {
+		s.internalError(w, "database error", err)
+		return
+	}
+	for i := range list {
+		list[i].Country = s.country(list[i].IP)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": nonNil(list), "keep_days": storage.AuditKeepDays})
+}
+
+// siteChanges describes what differs between two versions of a site, e.g.
+// "mode monitor → block, paranoia 1 → 2".
+func siteChanges(a, b config.Site) string {
+	var out []string
+	add := func(name, x, y string) {
+		if x != y {
+			out = append(out, fmt.Sprintf("%s %s → %s", name, orNone(x), orNone(y)))
+		}
+	}
+	add("mode", a.Mode, b.Mode)
+	add("paranoia", strconv.Itoa(a.Paranoia), strconv.Itoa(b.Paranoia))
+	add("if inspection fails", a.Fail, b.Fail)
+	add("HTTPS", a.TLS, b.TLS)
+	add("headers", a.Headers, b.Headers)
+	add("app", strings.Join(a.Upstream, ", "), strings.Join(b.Upstream, ", "))
+	add("other names", strings.Join(a.Aliases, ", "), strings.Join(b.Aliases, ", "))
+	add("skipped paths", strings.Join(a.SkipPaths, ", "), strings.Join(b.SkipPaths, ", "))
+	add("compression", onOff(a.CompressOn()), onOff(b.CompressOn()))
+	add("request log", onOff(a.LogRequestsOn()), onOff(b.LogRequestsOn()))
+	add("inspect static files", onOff(a.InspectStatic), onOff(b.InspectStatic))
+	add("rate limit", perMinute(a.RateLimit), perMinute(b.RateLimit))
+	add("host header", a.HostHeader, b.HostHeader)
+	add("verify app certificate", onOff(!a.TLSSkipVerify), onOff(!b.TLSSkipVerify))
+	add("timeout", seconds(a.Timeout), seconds(b.Timeout))
+	add("max upload", a.MaxBody, b.MaxBody)
+	add("load balancing", a.LoadBalance, b.LoadBalance)
+	add("request headers", strings.Join(a.RequestHeaders, "; "), strings.Join(b.RequestHeaders, "; "))
+	add("response headers", strings.Join(a.ResponseHeaders, "; "), strings.Join(b.ResponseHeaders, "; "))
+	if len(out) == 0 {
+		return "no changes"
+	}
+	return strings.Join(out, ", ")
+}
+
+func perMinute(n int) string {
+	if n == 0 {
+		return "off"
+	}
+	return strconv.Itoa(n) + "/min"
+}
+
+func seconds(n int) string {
+	if n == 0 {
+		return "none"
+	}
+	return strconv.Itoa(n) + "s"
+}
+
+func orNone(s string) string {
+	if s == "" {
+		return "none"
+	}
+	return s
+}
+
+func onOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
+}
+
+// exceptionText describes an exception, e.g. "rule 942100 on /search (ARGS:q)".
+func exceptionText(x storage.Exception) string {
+	t := fmt.Sprintf("rule %d", x.RuleID)
+	if x.Path != "" {
+		t += " on " + x.Path
+	} else {
+		t += " on the whole site"
+	}
+	if x.Target != "" {
+		t += " (" + x.Target + ")"
+	}
+	return t
+}

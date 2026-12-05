@@ -7,6 +7,8 @@ import {
 import { icon, categoryIcon } from './icons.js';
 import { sparkline, trafficChart, legend, watchWidth } from './charts.js';
 import { enable2fa } from './admin.js';
+import { loadGeo, countryName, countryChip, worldMap } from './geo.js';
+import { insightsCard } from './analytics.js';
 
 const RANGES = [['1h', '1H'], ['24h', '24H'], ['7d', '7D'], ['30d', '30D']];
 const RANGE_NAMES = { '1h': 'hour', '24h': '24 hours', '7d': '7 days', '30d': '30 days' };
@@ -40,9 +42,14 @@ export async function renderOverview(main, ctx, params) {
     const my = ++seq;
     if (!quiet) body.replaceChildren(skeleton('cards', 4), skeleton('chart'));
     try {
-      const [data] = await Promise.all([api('/api/overview' + qs({ range: view.range, site: view.site })), siteNames().catch(() => [])]);
+      const [data, , an] = await Promise.all([
+        api('/api/overview' + qs({ range: view.range, site: view.site })),
+        siteNames().catch(() => []),
+        api('/api/analytics' + qs({ range: view.range, site: view.site })).catch(() => null),
+        loadGeo().catch(() => null),
+      ]);
       if (!ctx.alive || my !== seq) return;
-      const parts = content(data, ctx);
+      const parts = content(data, ctx, an?.insights || [], () => load(true));
       feed = parts.feed;
       body.replaceChildren(...parts.nodes);
     } catch (err) {
@@ -61,7 +68,7 @@ export async function renderOverview(main, ctx, params) {
   await load();
 }
 
-function content(d, ctx) {
+function content(d, ctx, insights, reload) {
   const t = d.totals || {};
   const p = d.previous || null;
   const series = d.series || [];
@@ -76,6 +83,8 @@ function content(d, ctx) {
   if (tfa) nodes.push(tfa);
   const list = checklist(d.checklist || {}, d.sites);
   if (list) nodes.push(list);
+  // Insights are worth reading only once something is set up.
+  if (!list && insights.length) nodes.push(insightsCard(insights, reload, { compact: true }));
 
   const col = (k) => series.map((x) => Number(x[k]) || 0);
   const attacksSeries = series.map((x) => (Number(x.blocked) || 0) + (Number(x.monitored) || 0));
@@ -94,11 +103,12 @@ function content(d, ctx) {
     })));
 
   nodes.push(trafficCard(series, d.bucket_minutes, ctx, t));
+  if (d.geo && (d.top_countries || []).some((i) => i.label)) nodes.push(attackMapCard(d.top_countries || [], ctx));
 
   const anyTop = (d.top_categories || []).length || (d.top_ips || []).length;
   if (anyTop || t.blocked || t.monitored) nodes.push(h('div', { class: 'grid-3' },
     categoryCard(d.top_categories || []),
-    topList('Top attacking IPs', 'Source addresses with the most attacks', d.top_ips, (l) => `#/attacks${qs({ ip: l })}`, 'globe'),
+    topList('Top attacking IPs', 'Source addresses with the most attacks', d.top_ips, (l) => `#/attacks${qs({ ip: l })}`, 'globe', (l) => countryChip((d.ip_countries || {})[l])),
     topList('Most attacked paths', 'Where attackers aim', d.top_paths, (l) => `#/attacks${qs({ q: l.split('?')[0] })}`, 'link')));
 
   const feed = recentFeed(d.recent || [], ctx);
@@ -187,7 +197,7 @@ function categoryCard(items) {
       : listEmpty('shield', 'No attacks in this period'));
 }
 
-function topList(title, sub, items, link, ic) {
+function topList(title, sub, items, link, ic, prefix) {
   items = items || [];
   const max = Math.max(1, ...items.map((i) => i.count));
   return h('section', { class: 'card list-card' },
@@ -196,10 +206,53 @@ function topList(title, sub, items, link, ic) {
       ? h('ol', { class: 'toplist' }, items.map((i, n) => h('li', null,
         h('a', { href: link(i.label), class: 'toplist-row', title: i.label },
           h('span', { class: 'toplist-rank mono-num' }, String(n + 1)),
+          prefix ? prefix(i.label) : null,
           h('span', { class: 'toplist-label truncate mono' }, i.label || '(empty)'),
           h('span', { class: 'toplist-count mono-num' }, num(i.count)),
           h('span', { class: 'toplist-bar', style: { width: `${(i.count / max) * 100}%` }, 'aria-hidden': 'true' })))))
       : listEmpty(ic, 'Nothing in this period'));
+}
+
+/**
+ * attackMapCard shows where this period's attacks came from: a map shaded by
+ * attack count, with the top countries listed beside it (the list doubles as
+ * the accessible view of the map).
+ */
+function attackMapCard(items, ctx) {
+  const known = items.filter((i) => i.label);
+  const unknown = items.find((i) => !i.label);
+  const values = Object.fromEntries(known.map((i) => [i.label, i.count]));
+  const total = items.reduce((a, i) => a + i.count, 0);
+  const box = h('div', { class: 'map-box' });
+  const draw = () => worldMap(box, {
+    values, title: 'Attacks', tone: 'red',
+    tip: (cc) => [['Attacks', num(values[cc] || 0)], ['Share', `${Math.round(((values[cc] || 0) / Math.max(1, total)) * 100)}%`]],
+    onSelect: (cc) => { location.hash = `#/attacks${qs({ country: cc })}`; },
+  });
+  draw();
+  const onTheme = () => draw();
+  document.addEventListener('hw:theme', onTheme);
+  ctx.onDispose(() => document.removeEventListener('hw:theme', onTheme));
+  const top = known.slice(0, 8);
+  const max = Math.max(1, ...top.map((i) => i.count));
+  const lead = top[0];
+  return h('section', { class: 'card map-card' },
+    h('div', { class: 'card-head' },
+      h('div', null, h('h2', null, 'Where attacks come from'),
+        h('p', { class: 'card-sub' }, lead
+          ? `${plural(known.length, 'country', 'countries')} · most from ${countryName(lead.label)} (${Math.round((lead.count / Math.max(1, total)) * 100)}%)`
+          : 'Countries of attacking addresses')),
+      h('div', { class: 'card-tools' }, h('a', { class: 'link small', href: '#/analytics' }, 'Traffic analytics'))),
+    h('div', { class: 'map-layout' }, box,
+      h('div', { class: 'map-side' },
+        top.length ? h('ol', { class: 'bars' }, top.map((i) => h('li', null,
+          h('a', { class: 'bar-row', href: `#/attacks${qs({ country: i.label })}`, title: `${countryName(i.label)}: ${num(i.count)}` },
+            countryChip(i.label),
+            h('span', { class: 'bar-main' },
+              h('span', { class: 'bar-top' }, h('span', { class: 'bar-label truncate' }, countryName(i.label)),
+                h('span', { class: 'bar-count mono-num' }, num(i.count), h('span', { class: 'bar-pct' }, `${Math.round((i.count / Math.max(1, total)) * 100)}%`))),
+              h('span', { class: 'bar-track', 'aria-hidden': 'true' }, h('span', { class: 'bar-fill', style: { width: `${Math.max(2, (i.count / max) * 100)}%` } }))))))) : listEmpty('globe', 'No attacks with a known country'),
+        unknown && unknown.count ? h('p', { class: 'muted small' }, `${num(unknown.count)} from private or unknown addresses.`) : null)));
 }
 
 function listEmpty(ic, text) {
@@ -219,7 +272,7 @@ function feedRow(e, fresh) {
         h('span', { class: 'feed-req mono truncate', title: `${e.method} ${e.uri}` }, h('span', { class: 'method' }, e.method), ' ', e.uri)),
       h('span', { class: 'feed-meta' },
         h('span', { class: 'feed-site truncate' }, e.site),
-        h('span', { class: 'feed-ip mono' }, e.client_ip)),
+        h('span', { class: 'feed-ip mono' }, countryChip(e.country), e.client_ip)),
       h('time', { class: 'feed-time mono-num', datetime: e.time, title: fullDate(e.time) }, ago(e.time))));
 }
 
@@ -271,7 +324,7 @@ function checklist(c, siteCount) {
     {
       done: !!c.site_added, title: 'Add a site', ic: 'globe',
       text: 'Tell HostWall which domain to protect and where your app runs.',
-      action: h('a', { class: 'btn btn-primary btn-sm', href: '#/sites?add=1' }, icon('plus', { size: 14 }), 'Add site'),
+      action: h('a', { class: 'btn btn-primary btn-sm', href: '#/sites/new' }, icon('plus', { size: 14 }), 'Add site'),
     },
     {
       done: !!c.traffic_seen, title: 'Point your domain here', ic: 'server',

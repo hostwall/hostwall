@@ -68,19 +68,19 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 **Goal:** cover every everyday protection feature that BunkerWeb and SafeLine offer, all free.
 **Main users:** self-hosters and small businesses / agencies.
 
-- [ ] Rate limits per site, path and IP; HTTP flood (layer 7 DDoS) protection; "I'm under attack" switch
+- [ ] Rate limits per site, path and IP; HTTP flood (layer 7 DDoS) protection; "I'm under attack" switch *Per-site, per-IP rate limits (requests a minute) are done.*
 - [ ] Proof-of-work challenge; Turnstile and hCaptcha options; cookie/JS challenge
 - [ ] Verified good bots and AI-crawler controls; fake-bot detection by IP
-- [ ] IP, country, ASN, reverse-DNS, user-agent and URL allow / block / greylist
+- [ ] IP, country, ASN, reverse-DNS, user-agent and URL allow / block / greylist *IP and CIDR allow / block lists per site, with expiry, and country blocking (own MMDB reader, DB-IP Lite) are done.*
 - [ ] Threat feeds: cloud-ip-ranges, DNS blocklists, CrowdSec blocklist import
 - [ ] Automatic ban for bad behaviour (many 4xx, scanners)
 - [ ] Password gate (basic auth) per site or path
 - [ ] Load balancing with health checks; HTTP/3
 - [ ] DNS challenge and wildcard certificates; custom certificates
-- [ ] CORS settings; custom block and error pages; redirects; Brotli
-- [ ] Users and roles; audit log of admin actions
+- [ ] CORS settings; custom block and error pages; redirects; Brotli *Custom block page text (title, message, contact) per site is done.*
+- [ ] Users and roles; audit log of admin actions *Audit log is done.*
 - [ ] Visual rule builder; rule packs: WordPress, Magento, Laravel, Next.js, API
-- [ ] Bots page and access-control pages in the dashboard
+- [ ] Bots page and access-control pages in the dashboard *Access rules page is done.*
 - [ ] Package repos: apt, yum, Homebrew, winget, Scoop
 - [ ] GitHub Sponsors and Open Collective live
 - [ ] **Big launch:** Show HN, Product Hunt, Reddit

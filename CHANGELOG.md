@@ -6,6 +6,20 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 ### Added
 
+- **Geolocation** with HostWall's own MaxMind DB (`.mmdb`) reader, with no extra dependency. The free DB-IP Lite country database is downloaded and kept up to date automatically (`server.geoip: auto`), or use `off` or your own file. Countries are shown next to every IP address: attacks, requests, the overview and the activity log. Filter attacks and requests by country.
+- **Block country** access rules.
+- **Analytics** page: requests, visitors, unique IPs and countries, status codes, live requests per second, a world map of visitors, browsers and bots, top paths, referrers and sites.
+- **Insights** on Analytics and Overview: plain-language findings with one-click actions, such as blocking an IP that keeps attacking, blocking a country that sends attacks but little real traffic, or switching a site in monitor mode to block.
+- "Where attacks come from" map on the Overview.
+- **Rate limiting** per IP address for each site (`rate_limit`, requests a minute). Visitors over the limit get a 429 page in block mode and are recorded as "Rate limit exceeded".
+- **Reverse proxy options** for each site: the `host_header` sent to the app, `tls_skip_verify` for apps with a self-signed certificate, a response `timeout`, the largest upload (`max_body`), `load_balance: ip_hash` for sticky visitors, and `request_headers` / `response_headers` to set or remove headers. All of them are on the site page too.
+
+### Changed
+
+- Adding and editing a site happens on its own page instead of a dialog, with the connection check, the site's status and links to its attacks, requests and analytics beside the settings.
+- **Access rules** page: block IP addresses and CIDR ranges, or always allow trusted ones, per site or for all sites, with an optional expiry (1 hour to 90 days). **Block this IP** on attacks and requests. Blocked addresses get the block page and show up on the Attacks page as "IP on block list", with **Unblock** on the detail page. Allowed addresses skip inspection; monitor mode only records; off ignores the rules.
+- **Activity** page (audit log): sign-ins and failed sign-ins, password and two-factor changes, site, exception, access rule and settings changes, from the dashboard and the `hostwall` command, with the user and IP. Filter, search, kept for 365 days.
+- Custom **block page** text in **Settings**: title, message and an optional contact (email or link), for all sites or per site, with a live preview.
 - Request log: every request (clean or not) is recorded in the background and shown on a new **Requests** page with live updates, filters (site, status, result, method, search), details, a cURL replay command and links to the matching attack. `server.request_log` and `server.request_log_days` (default on, 3 days, at most 1,000,000 entries); also configurable in **Settings**.
 - Config-file sites can be configured in the dashboard: mode and protection settings are stored as overrides on top of the YAML file, with a reset to the file. `hostwall site mode` works on file sites too.
 - Off / Monitor / Block switch on every site card.

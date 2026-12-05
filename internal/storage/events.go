@@ -32,6 +32,7 @@ type Event struct {
 	Score     int          `json:"score"`
 	RuleIDs   []int        `json:"rule_ids"`
 	Details   EventDetails `json:"details"`
+	Country   string       `json:"country"` // ISO code, "" if unknown
 }
 
 // EventDetails holds the parts of an event only shown in the detail view.
@@ -42,6 +43,13 @@ type EventDetails struct {
 	Scheme      string            `json:"scheme"`
 	Paranoia    int               `json:"paranoia"`
 	InterruptBy int               `json:"interrupt_by"`
+	// Set when an access rule (IP block list) refused the request.
+	AccessRule    int64  `json:"access_rule,omitempty"`
+	AccessCountry string `json:"access_country,omitempty"`
+	AccessCIDR    string `json:"access_cidr,omitempty"`
+	// RateLimit is the site's limit (requests a minute) for rate limit events.
+	RateLimit  int    `json:"rate_limit,omitempty"`
+	AccessSite string `json:"access_site,omitempty"` // "" when the rule covers all sites
 }
 
 // Match is one rule that matched.
@@ -64,7 +72,7 @@ func (d *DB) InsertEvents(ctx context.Context, events []Event) error {
 	}
 	defer tx.Rollback()
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO events(ts, request_id, site, action, status, client_ip, method, uri,
-		user_agent, category, score, rule_ids, details) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		user_agent, category, score, rule_ids, details, country) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -75,7 +83,7 @@ func (d *DB) InsertEvents(ctx context.Context, events []Event) error {
 			return err
 		}
 		if _, err := stmt.ExecContext(ctx, e.Time.UnixMilli(), e.RequestID, e.Site, e.Action, e.Status, e.ClientIP,
-			e.Method, e.URI, e.UserAgent, e.Category, e.Score, joinInts(e.RuleIDs), string(details)); err != nil {
+			e.Method, e.URI, e.UserAgent, e.Category, e.Score, joinInts(e.RuleIDs), string(details), e.Country); err != nil {
 			return err
 		}
 	}
@@ -87,6 +95,7 @@ type EventFilter struct {
 	Site     string
 	Action   string
 	ClientIP string
+	Country  string
 	Search   string // matched against URI, user agent and category
 	Since    time.Time
 	BeforeID int64
@@ -101,7 +110,7 @@ func (d *DB) Events(ctx context.Context, f EventFilter) ([]Event, error) {
 		limit = 50
 	}
 	rows, err := d.sql.QueryContext(ctx, `SELECT id, ts, request_id, site, action, status, client_ip, method, uri,
-		user_agent, category, score, rule_ids FROM events`+where+` ORDER BY id DESC LIMIT `+strconv.Itoa(limit), args...)
+		user_agent, category, score, rule_ids, country FROM events`+where+` ORDER BY id DESC LIMIT `+strconv.Itoa(limit), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +121,7 @@ func (d *DB) Events(ctx context.Context, f EventFilter) ([]Event, error) {
 		var ts int64
 		var ruleIDs string
 		if err := rows.Scan(&e.ID, &ts, &e.RequestID, &e.Site, &e.Action, &e.Status, &e.ClientIP, &e.Method, &e.URI,
-			&e.UserAgent, &e.Category, &e.Score, &ruleIDs); err != nil {
+			&e.UserAgent, &e.Category, &e.Score, &ruleIDs, &e.Country); err != nil {
 			return nil, err
 		}
 		e.Time = time.UnixMilli(ts)
@@ -136,6 +145,10 @@ func (f EventFilter) where() (string, []any) {
 	if f.ClientIP != "" {
 		conds = append(conds, "client_ip = ?")
 		args = append(args, f.ClientIP)
+	}
+	if f.Country != "" {
+		conds = append(conds, "country = ?")
+		args = append(args, strings.ToUpper(f.Country))
 	}
 	if f.Search != "" {
 		conds = append(conds, "(uri LIKE ? ESCAPE '\\' OR user_agent LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\' OR client_ip = ?)")
@@ -166,9 +179,9 @@ func (d *DB) Event(ctx context.Context, id int64) (Event, error) {
 	var ts int64
 	var ruleIDs, details string
 	err := d.sql.QueryRowContext(ctx, `SELECT id, ts, request_id, site, action, status, client_ip, method, uri,
-		user_agent, category, score, rule_ids, details FROM events WHERE id = ?`, id).
+		user_agent, category, score, rule_ids, details, country FROM events WHERE id = ?`, id).
 		Scan(&e.ID, &ts, &e.RequestID, &e.Site, &e.Action, &e.Status, &e.ClientIP, &e.Method, &e.URI,
-			&e.UserAgent, &e.Category, &e.Score, &ruleIDs, &details)
+			&e.UserAgent, &e.Category, &e.Score, &ruleIDs, &details, &e.Country)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, ErrNotFound
 	}
@@ -188,10 +201,10 @@ type Count struct {
 }
 
 // TopEvents groups events since a time by a column ("category", "client_ip",
-// "site" or "uri") and returns the largest groups.
+// "country", "site" or "uri") and returns the largest groups.
 func (d *DB) TopEvents(ctx context.Context, column, site string, since time.Time, limit int) ([]Count, error) {
 	switch column {
-	case "category", "client_ip", "site", "uri":
+	case "category", "client_ip", "country", "site", "uri":
 	default:
 		return nil, errors.New("invalid column")
 	}

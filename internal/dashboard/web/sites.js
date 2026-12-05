@@ -1,20 +1,21 @@
-// Sites page: site cards, add/edit dialog, quick mode switch, delete, and the
-// DNS/app reachability check (also used by the setup wizard).
+// Sites page: site cards, the add/edit site page, quick mode switch, delete,
+// and the DNS/app reachability check (also used by the setup wizard).
 import {
   h, clear, api, num, dateOnly, badge, skeleton, empty, errorBox, toast, reportError, field, busy,
-  formError, showFormError, openDialog, confirmDialog, invalidateSites,
+  formError, showFormError, confirmDialog, invalidateSites,
 } from './lib.js';
 import { icon } from './icons.js';
 import { sparkline } from './charts.js';
 
 export async function renderSites(main, ctx, params) {
+  if (params.get('add') === '1') { location.replace('#/sites/new'); return; }
   const list = h('div', { class: 'site-grid' }, skeleton('lines', 5), skeleton('lines', 5));
   const sub = h('p', { class: 'page-sub' }, 'Domains HostWall protects, and the apps behind them.');
   let configPath = '';
   clear(main,
     h('div', { class: 'page-head' },
       h('div', null, h('h1', null, 'Sites'), sub),
-      h('button', { class: 'btn btn-primary', type: 'button', onClick: () => siteForm(null, reload) }, icon('plus', { size: 16 }), 'Add site')),
+      h('a', { class: 'btn btn-primary', href: '#/sites/new' }, icon('plus', { size: 16 }), 'Add site')),
     list);
 
   async function reload() {
@@ -28,7 +29,7 @@ export async function renderSites(main, ctx, params) {
         list.className = 'stack';
         list.replaceChildren(h('div', { class: 'card' }, empty({ icon: 'globe', title: 'No sites yet' },
           'Add the domain of a website and the address of the app behind it. HostWall starts inspecting its traffic right away.',
-          h('button', { class: 'btn btn-primary', type: 'button', onClick: () => siteForm(null, reload) }, icon('plus', { size: 16 }), 'Add your first site'))));
+          h('a', { class: 'btn btn-primary', href: '#/sites/new' }, icon('plus', { size: 16 }), 'Add your first site'))));
         return;
       }
       list.className = 'site-grid';
@@ -40,10 +41,6 @@ export async function renderSites(main, ctx, params) {
     }
   }
   await reload();
-  if (params.get('add') === '1') {
-    history.replaceState(null, '', '#/sites');
-    siteForm(null, reload);
-  }
 }
 
 function siteHealth(st) {
@@ -91,7 +88,7 @@ function siteCard(st, configPath, reload) {
         st.editable ? null : changed
           ? h('span', { class: 'override-tag', title: `Defined in ${configPath}. Changed here: ${st.overrides.join(', ').replace(/_/g, ' ')}.` }, icon('edit', { size: 12 }), 'Changed here')
           : h('span', { class: 'file-tag', title: `Defined in ${configPath}. Protection settings can be changed here; the domain, upstream and HTTPS only in the file.` }, icon('fileCode', { size: 13 }), 'Config file'),
-        st.configurable ? h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onClick: () => siteForm(st, reload, configPath) }, icon('edit', { size: 14 }), 'Edit') : null,
+        st.configurable ? h('a', { class: 'btn btn-sm btn-ghost', href: siteHref(st.domain) }, icon('edit', { size: 14 }), 'Edit') : null,
         changed ? h('button', { class: 'icon-btn icon-btn-sm', type: 'button', 'aria-label': `Reset ${st.domain} to the config file`, title: 'Reset to the config file', onClick: () => resetSite(st, configPath, reload) }, icon('refresh', { size: 14 })) : null,
         st.editable ? h('button', { class: 'icon-btn icon-btn-sm danger', type: 'button', 'aria-label': `Delete ${st.domain}`, title: 'Delete', onClick: () => removeSite(st, reload) }, icon('trash', { size: 14 })) : null)));
 }
@@ -103,6 +100,14 @@ function siteOptions(st) {
   if (st.inspect_static) opts.push(h('span', { class: 'site-opt' }, 'Inspects static files'));
   if (st.log_requests === false) opts.push(h('span', { class: 'site-opt' }, 'Request log off'));
   if (st.compress === false) opts.push(h('span', { class: 'site-opt' }, 'Compression off'));
+  if (st.rate_limit) opts.push(h('span', { class: 'site-opt' }, `Rate limit ${num(st.rate_limit)}/min`));
+  if (st.max_body) opts.push(h('span', { class: 'site-opt' }, `Uploads up to ${st.max_body}`));
+  if (st.timeout) opts.push(h('span', { class: 'site-opt' }, `Timeout ${st.timeout} s`));
+  if (st.load_balance === 'ip_hash') opts.push(h('span', { class: 'site-opt' }, 'Sticky visitors'));
+  if (st.host_header) opts.push(h('span', { class: 'site-opt' }, st.host_header === 'upstream' ? 'Host: app address' : `Host: ${st.host_header}`));
+  if (st.tls_skip_verify) opts.push(h('span', { class: 'site-opt' }, 'App certificate not verified'));
+  const hdrs = (st.request_headers || []).length + (st.response_headers || []).length;
+  if (hdrs) opts.push(h('span', { class: 'site-opt' }, `${hdrs} header ${hdrs === 1 ? 'change' : 'changes'}`));
   if (!opts.length) return null;
   return h('div', null, h('dt', null, icon('filter', { size: 14 }), 'Options'), h('dd', null, h('div', { class: 'site-opts' }, opts)));
 }
@@ -173,6 +178,8 @@ function siteBody(st, overrides = {}) {
     paranoia: st.paranoia || 1, fail: st.fail || 'open', tls: st.tls || 'auto', headers: st.headers || 'basic',
     // Always sent, so changing one setting keeps the others (and their overrides).
     compress: st.compress !== false, skip_paths: st.skip_paths || [], inspect_static: !!st.inspect_static, log_requests: st.log_requests !== false,
+    rate_limit: st.rate_limit || 0, host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
+    max_body: st.max_body || '', load_balance: st.load_balance || 'round_robin', request_headers: st.request_headers || [], response_headers: st.response_headers || [],
     ...overrides,
   };
 }
@@ -262,100 +269,237 @@ function switchRow(checked, title, text) {
   return { input, el: h('label', { class: 'switch-row' }, input, h('span', null, h('strong', null, title), h('span', { class: 'muted small' }, text))) };
 }
 
-function siteForm(st, reload, configPath = 'the config file') {
+/** siteHref links to a site's settings page. */
+export const siteHref = (domain) => `#/sites/${encodeURIComponent(domain)}`;
+
+const NEW_SITE = {
+  domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, fail: 'open', tls: 'auto', headers: 'basic',
+  compress: true, skip_paths: [], inspect_static: false, log_requests: true,
+  rate_limit: 0, host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
+};
+
+/** presetSelect is a select of presets that keeps a custom current value. */
+function presetSelect(presets, value, disabled) {
+  const opts = presets.some(([v]) => String(v) === String(value)) ? presets : [...presets, [value, String(value)]];
+  return h('select', { class: 'select', disabled }, opts.map(([v, label]) => h('option', { value: String(v), selected: String(v) === String(value) }, label)));
+}
+
+/**
+ * renderSiteEditor is the add / edit site page (#/sites/new, #/sites/<domain>):
+ * the settings in numbered cards, with the connection check and, when
+ * editing, the site's status and delete beside them.
+ */
+export async function renderSiteEditor(main, ctx, arg) {
+  const adding = arg === 'new';
+  const crumbs = (label) => h('nav', { class: 'crumbs', 'aria-label': 'Breadcrumb' },
+    h('a', { href: '#/sites', class: 'crumb-link' }, icon('arrowLeft', { size: 14 }), 'Sites'),
+    h('span', { class: 'crumb-sep', 'aria-hidden': 'true' }, '/'),
+    h('span', { class: 'truncate' }, label));
+  clear(main, crumbs(adding ? 'Add a site' : arg), skeleton('lines', 4), skeleton('lines', 6));
+  let data;
+  try { data = await api('/api/sites'); } catch (err) {
+    if (ctx.alive) clear(main, crumbs(adding ? 'Add a site' : arg), errorBox(err, () => renderSiteEditor(main, ctx, arg)));
+    return;
+  }
+  if (!ctx.alive) return;
+  const configPath = data.config_path || 'the config file';
+  const st = adding ? null : (data.sites || []).find((x) => x.domain === arg);
+  if (!adding && !st) {
+    clear(main, crumbs(arg), h('div', { class: 'card' }, empty({ icon: 'globe', title: 'Site not found' },
+      `There is no site called ${arg}. It may have been deleted.`,
+      h('a', { class: 'btn', href: '#/sites' }, icon('arrowLeft', { size: 16 }), 'Back to sites'))));
+    return;
+  }
+  if (st && !st.configurable) {
+    clear(main, crumbs(arg), h('div', { class: 'card card-pad' }, h('div', { class: 'locked-note' }, icon('fileCode', { size: 16 }), h('span', null,
+      `${st.domain} is defined in `, h('span', { class: 'mono' }, configPath), ' and can only be changed there.'))));
+    return;
+  }
+  document.title = `${adding ? 'Add a site' : st.domain} · HostWall`;
+
   const editing = !!st;
   const locked = new Set(st?.locked || []);
   const fromFile = editing && !st.editable;
-  const v = st ? siteBody(st) : {
-    domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, fail: 'open', tls: 'auto', headers: 'basic',
-    compress: true, skip_paths: [], inspect_static: false, log_requests: true,
+  const v = st ? siteBody(st) : { ...NEW_SITE };
+  const err = formError();
+  const domain = h('input', { type: 'text', required: true, value: v.domain, placeholder: 'shop.example.com', disabled: editing, spellcheck: 'false', autocomplete: 'off' });
+  const aliases = h('input', { type: 'text', value: v.aliases.join(', '), placeholder: 'www.example.com', spellcheck: 'false', autocomplete: 'off', disabled: locked.has('aliases') });
+  const upstream = h('textarea', { rows: '2', required: true, placeholder: 'localhost:3000', spellcheck: 'false', class: 'mono', disabled: locked.has('upstream') });
+  upstream.value = v.upstream.join('\n');
+  const modeName = 'site-mode';
+  const modeCard = (value, title, text, ic) => h('label', { class: 'choice-card' },
+    h('input', { type: 'radio', name: modeName, value, checked: v.mode === value }),
+    h('span', { class: 'choice-ic' }, icon(ic, { size: 18 })),
+    h('span', { class: 'choice-text' }, h('strong', null, title), h('span', { class: 'muted small' }, text)));
+  const paranoia = h('input', { type: 'range', min: '1', max: '4', step: '1', value: String(v.paranoia), id: 'site-paranoia' });
+  const parHint = h('div', { class: 'hint' }, PARANOIA[v.paranoia]);
+  const parValue = h('output', { class: 'range-value mono-num' }, String(v.paranoia));
+  paranoia.addEventListener('input', () => { parHint.textContent = PARANOIA[paranoia.value]; parValue.textContent = paranoia.value; });
+  const tls = select('tls', [['auto', "Automatic (Let's Encrypt)"], ['off', 'Off']], v.tls);
+  tls.disabled = locked.has('tls');
+  const skipPaths = h('textarea', { rows: '3', placeholder: '/healthz\n/api/webhooks/stripe', spellcheck: 'false', class: 'mono' });
+  skipPaths.value = v.skip_paths.join('\n');
+  const logReq = switchRow(v.log_requests, 'Log every request', 'Show this site\'s traffic on the Requests and Analytics pages. Attacks are logged either way.');
+  const inspectStatic = switchRow(v.inspect_static, 'Inspect static files', 'Images, scripts and styles are skipped by default to save CPU. Turn on if your app serves dynamic content under file extensions.');
+  const compress = switchRow(v.compress, 'Compress responses', 'Gzip text responses (HTML, JSON, CSS, JS) for visitors that support it.');
+  const headers = select('headers', [['basic', 'Basic (safe for every site)'], ['strict', 'Strict (adds a content security policy)'], ['off', 'Off']], v.headers);
+  const fail = select('fail', [['open', 'Open: let traffic through'], ['closed', 'Closed: reject traffic']], v.fail);
+  const lockHint = (name, text) => (locked.has(name) ? 'Set in the config file.' : text);
+  const lb = select('load_balance', [['round_robin', 'Take turns (round robin)'], ['ip_hash', 'Same visitor, same address (sticky)']], v.load_balance);
+  lb.disabled = locked.has('load_balance');
+  const hostMode = v.host_header === '' ? 'visitor' : v.host_header === 'upstream' ? 'upstream' : 'custom';
+  const hostSel = select('host_mode', [['visitor', "The visitor's domain (default)"], ['upstream', 'The app address'], ['custom', 'Custom']], hostMode);
+  hostSel.disabled = locked.has('host_header');
+  const hostCustom = h('input', { type: 'text', value: hostMode === 'custom' ? v.host_header : '', placeholder: 'internal.example.com', spellcheck: 'false', autocomplete: 'off', disabled: locked.has('host_header'), 'aria-label': 'Custom host header' });
+  const verify = switchRow(!v.tls_skip_verify, "Verify the app's HTTPS certificate", 'Turn off only for an app on your own network with a self-signed certificate.');
+  verify.input.disabled = locked.has('tls_skip_verify');
+  const lbField = field('Load balancing', lb, lockHint('load_balance', 'How requests are shared between your app addresses. Sticky keeps each visitor on one address, for apps that keep sessions in memory.'));
+  const hostField = field('Host header sent to your app', hostSel,
+    lockHint('host_header', 'Most apps want the visitor\'s domain. Choose the app address for hosted services that only answer to their own name.'));
+  hostSel.after(hostCustom);
+  const syncProxy = () => {
+    const ups = splitList(upstream.value);
+    lbField.hidden = ups.length < 2;
+    verify.el.hidden = !ups.some((u) => /^https:\/\//i.test(u));
+    hostCustom.hidden = hostSel.value !== 'custom';
   };
-  openDialog(editing ? `Edit ${st.domain}` : 'Add a site', (close) => {
-    const err = formError();
-    const domain = h('input', { type: 'text', required: true, value: v.domain, placeholder: 'shop.example.com', disabled: editing, spellcheck: 'false', autocomplete: 'off' });
-    const aliases = h('input', { type: 'text', value: v.aliases.join(', '), placeholder: 'www.example.com', spellcheck: 'false', autocomplete: 'off', disabled: locked.has('aliases') });
-    const upstream = h('textarea', { rows: '2', required: true, placeholder: 'localhost:3000', spellcheck: 'false', class: 'mono', disabled: locked.has('upstream') });
-    upstream.value = v.upstream.join('\n');
-    const modeName = `mode-${Math.random().toString(36).slice(2, 8)}`;
-    const modeCard = (value, title, text, ic) => h('label', { class: 'choice-card' },
-      h('input', { type: 'radio', name: modeName, value, checked: v.mode === value }),
-      h('span', { class: 'choice-ic' }, icon(ic, { size: 18 })),
-      h('span', { class: 'choice-text' }, h('strong', null, title), h('span', { class: 'muted small' }, text)));
-    const paranoia = h('input', { type: 'range', min: '1', max: '4', step: '1', value: String(v.paranoia), id: `par-${modeName}` });
-    const parHint = h('div', { class: 'hint' }, PARANOIA[v.paranoia]);
-    const parValue = h('output', { class: 'range-value mono-num' }, String(v.paranoia));
-    paranoia.addEventListener('input', () => { parHint.textContent = PARANOIA[paranoia.value]; parValue.textContent = paranoia.value; });
-    const tls = select('tls', [['auto', "Automatic (Let's Encrypt)"], ['off', 'Off']], v.tls);
-    tls.disabled = locked.has('tls');
-    const skipPaths = h('textarea', { rows: '3', placeholder: '/healthz\n/api/webhooks/stripe', spellcheck: 'false', class: 'mono' });
-    skipPaths.value = v.skip_paths.join('\n');
-    const logReq = switchRow(v.log_requests, 'Log every request', 'Show this site\'s traffic on the Requests page. Attacks are logged either way.');
-    const inspectStatic = switchRow(v.inspect_static, 'Inspect static files', 'Images, scripts and styles are skipped by default to save CPU. Turn on if your app serves dynamic content under file extensions.');
-    const compress = switchRow(v.compress, 'Compress responses', 'Gzip text responses (HTML, JSON, CSS, JS) for visitors that support it.');
-    const headers = select('headers', [['basic', 'Basic (safe for every site)'], ['strict', 'Strict (adds a content security policy)'], ['off', 'Off']], v.headers);
-    const fail = select('fail', [['open', 'Open: let traffic through'], ['closed', 'Closed: reject traffic']], v.fail);
-    const check = checkPanel(() => (editing ? v.domain : domain.value.trim()), () => splitList(upstream.value)[0] || '');
-    const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, icon(editing ? 'check' : 'shield', { size: 16 }), editing ? 'Save changes' : 'Protect site');
-    const section = (n, title, ...kids) => h('div', { class: 'form-step' },
-      h('div', { class: 'form-step-head' }, h('span', { class: 'form-step-num' }, String(n)), h('span', null, title)), ...kids);
-    return h('form', {
-      class: 'form',
-      onSubmit: (e) => {
-        e.preventDefault();
-        showFormError(err, null);
-        const form = e.currentTarget;
-        const body = {
-          domain: editing ? v.domain : domain.value.trim(),
-          aliases: splitList(aliases.value),
-          upstream: splitList(upstream.value),
-          mode: form.querySelector(`input[name="${modeName}"]:checked`)?.value || v.mode,
-          paranoia: Number(paranoia.value), fail: fail.value, tls: tls.value, headers: headers.value,
-          compress: compress.input.checked, inspect_static: inspectStatic.input.checked, log_requests: logReq.input.checked,
-          skip_paths: skipPaths.value.split('\n').map((x) => x.trim()).filter(Boolean),
-        };
-        if (body.skip_paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each path to skip starts with /, e.g. /healthz.'));
-        if (!body.domain) return showFormError(err, new Error('Enter the domain of the site.'));
-        if (!body.upstream.length) return showFormError(err, new Error('Enter the address of your app, e.g. localhost:3000.'));
-        busy(btn, async () => {
-          try {
-            if (editing) await api(`/api/sites/${encodeURIComponent(v.domain)}`, { method: 'PUT', body });
-            else await api('/api/sites', { method: 'POST', body });
-            toast(editing ? 'Site saved' : `${body.domain} is now protected`, 'success');
-            close();
-            reload();
-          } catch (ex) { showFormError(err, ex); }
-        });
-      },
-    },
-    err,
-    fromFile ? h('div', { class: 'locked-note' }, icon('fileCode', { size: 16 }), h('span', null,
-      'This site is defined in ', h('span', { class: 'mono' }, configPath),
-      '. The domain, app address and HTTPS are set there. Changes you make here are layered on top, and you can reset them any time.')) : null,
-    section(1, 'Where visitors go',
-      field('Domain', domain, editing ? "The domain can't be changed. Add a new site instead." : 'The address visitors use.'),
-      field('Other names (optional)', aliases, locked.has('aliases') ? 'Set in the config file.' : 'Comma separated, e.g. www.example.com')),
-    section(2, 'Where your app runs',
-      field('App address', upstream, locked.has('upstream') ? 'Set in the config file.' : 'Where your app listens. Several addresses (one per line) are load-balanced.')),
-    section(3, 'Check the connection', check.el),
-    section(4, 'Choose protection',
-      h('fieldset', { class: 'fieldset' }, h('legend', { class: 'sr-only' }, 'Mode'),
-        h('div', { class: 'choice-grid choice-grid-3' },
-          modeCard('monitor', 'Monitor', 'Log attacks, never block.', 'eye'),
-          modeCard('block', 'Block', 'Stop attacks.', 'ban'),
-          modeCard('off', 'Off', 'Proxy only, no inspection.', 'close'))),
-      h('details', { class: 'advanced' },
-        h('summary', null, icon('chevronRight', { size: 14, cls: 'adv-chev' }), 'Advanced settings'),
-        h('div', { class: 'advanced-body' },
-          h('div', { class: 'form-row' }, field('HTTPS', tls), field('Security headers', headers)),
-          h('div', { class: 'field' },
-            h('label', { for: paranoia.id }, 'Paranoia level ', parValue),
-            paranoia, parHint),
-          field('If inspection fails', fail, 'Open keeps your site up if the firewall has a problem; closed is safer but can cause outages.'),
-          field('Paths to skip (optional)', skipPaths, 'One per line. Requests to these paths, and anything below them, are passed to your app without inspection. Use for health checks and trusted webhooks.'),
-          h('div', { class: 'option-list' }, logReq.el, inspectStatic.el, compress.el)))),
-    h('div', { class: 'form-actions' },
-      h('button', { class: 'btn', type: 'button', onClick: close }, 'Cancel'),
-      btn));
-  }, { wide: true, iconName: editing ? 'edit' : 'globe', description: editing ? 'Changes apply immediately, without a restart.' : 'Put HostWall in front of a website. It takes about a minute.' });
-}
+  upstream.addEventListener('input', syncProxy);
+  hostSel.addEventListener('change', syncProxy);
+  const rate = presetSelect([[0, 'Off'], [60, '60 a minute (1 a second)'], [120, '120 a minute'], [300, '300 a minute'], [600, '600 a minute (10 a second)'], [1200, '1,200 a minute'], [3000, '3,000 a minute']], v.rate_limit);
+  const timeout = presetSelect([[0, 'No limit'], [10, '10 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes']], v.timeout, locked.has('timeout'));
+  const maxBody = presetSelect([['', 'No limit'], ['1MB', '1 MB'], ['10MB', '10 MB'], ['50MB', '50 MB'], ['100MB', '100 MB'], ['1GB', '1 GB']], v.max_body, locked.has('max_body'));
+  const reqHeaders = h('textarea', { rows: '3', placeholder: 'X-Served-By: hostwall\n-Cookie', spellcheck: 'false', class: 'mono', disabled: locked.has('request_headers') });
+  reqHeaders.value = v.request_headers.join('\n');
+  const respHeaders = h('textarea', { rows: '3', placeholder: 'Cache-Control: no-store\n-X-Powered-By', spellcheck: 'false', class: 'mono', disabled: locked.has('response_headers') });
+  respHeaders.value = v.response_headers.join('\n');
+  const check = checkPanel(() => (editing ? v.domain : domain.value.trim()), () => splitList(upstream.value)[0] || '');
+  const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, icon(editing ? 'check' : 'shield', { size: 16 }), editing ? 'Save changes' : 'Protect site');
+  const section = (n, title, sub, ...kids) => h('section', { class: 'card card-pad editor-section', 'aria-labelledby': `sec-${n}` },
+    h('div', { class: 'editor-section-head' }, h('span', { class: 'form-step-num' }, String(n)),
+      h('div', null, h('h2', { id: `sec-${n}` }, title), sub ? h('p', { class: 'card-sub' }, sub) : null)),
+    h('div', { class: 'editor-section-body' }, ...kids));
 
+  let dirty = false;
+  const form = h('form', {
+    class: 'form editor-form',
+    onInput: () => { dirty = true; },
+    onSubmit: (e) => {
+      e.preventDefault();
+      showFormError(err, null);
+      const body = {
+        domain: editing ? v.domain : domain.value.trim(),
+        aliases: splitList(aliases.value),
+        upstream: splitList(upstream.value),
+        mode: form.querySelector(`input[name="${modeName}"]:checked`)?.value || v.mode,
+        paranoia: Number(paranoia.value), fail: fail.value, tls: tls.value, headers: headers.value,
+        compress: compress.input.checked, inspect_static: inspectStatic.input.checked, log_requests: logReq.input.checked,
+        skip_paths: skipPaths.value.split('\n').map((x) => x.trim()).filter(Boolean),
+        rate_limit: Number(rate.value), timeout: Number(timeout.value), max_body: maxBody.value,
+        load_balance: lb.value, tls_skip_verify: !verify.input.checked,
+        host_header: hostSel.value === 'visitor' ? '' : hostSel.value === 'upstream' ? 'upstream' : hostCustom.value.trim(),
+        request_headers: reqHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
+        response_headers: respHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
+      };
+      if (hostSel.value === 'custom' && !body.host_header) return showFormError(err, new Error('Enter the host header to send, or choose another option.'));
+      if (body.skip_paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each path to skip starts with /, e.g. /healthz.'));
+      if (!body.domain) return showFormError(err, new Error('Enter the domain of the site.'));
+      if (!body.upstream.length) return showFormError(err, new Error('Enter the address of your app, e.g. localhost:3000.'));
+      busy(btn, async () => {
+        try {
+          if (editing) await api(`/api/sites/${encodeURIComponent(v.domain)}`, { method: 'PUT', body });
+          else await api('/api/sites', { method: 'POST', body });
+          toast(editing ? `${v.domain} saved` : `${body.domain} is now protected`, 'success');
+          dirty = false;
+          invalidateSites();
+          location.hash = '#/sites';
+        } catch (ex) {
+          showFormError(err, ex);
+          err.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+      });
+    },
+  },
+  err,
+  fromFile ? h('div', { class: 'locked-note' }, icon('fileCode', { size: 16 }), h('span', null,
+    'This site is defined in ', h('span', { class: 'mono' }, configPath),
+    '. The domain, app address and HTTPS are set there. Changes you make here are layered on top, and you can reset them any time.')) : null,
+  section(1, 'Where visitors go', 'The domain people type to reach your site.',
+    field('Domain', domain, editing ? "The domain can't be changed. Add a new site instead." : 'The address visitors use.'),
+    field('Other names (optional)', aliases, locked.has('aliases') ? 'Set in the config file.' : 'Comma separated, e.g. www.example.com')),
+  section(2, 'Where your app runs', 'HostWall forwards clean requests here.',
+    field('App address', upstream, locked.has('upstream') ? 'Set in the config file.' : 'Where your app listens, e.g. localhost:3000 or https://10.0.0.5. Several addresses (one per line) share the traffic.'),
+    lbField, hostField, verify.el),
+  section(3, 'Protection', 'Start in monitor mode, check the Attacks page for false positives, then switch to block.',
+    h('fieldset', { class: 'fieldset' }, h('legend', { class: 'sr-only' }, 'Mode'),
+      h('div', { class: 'choice-grid choice-grid-3' },
+        modeCard('monitor', 'Monitor', 'Log attacks, never block.', 'eye'),
+        modeCard('block', 'Block', 'Stop attacks.', 'ban'),
+        modeCard('off', 'Off', 'Proxy only, no inspection.', 'close'))),
+    h('div', { class: 'field' },
+      h('label', { for: paranoia.id }, 'Paranoia level ', parValue),
+      paranoia, parHint),
+    field('Rate limit per IP address', rate, 'Visitors over the limit get "Too many requests" until the next minute (monitor mode only records them). Always-allowed addresses are never limited.')),
+  section(4, 'Reverse proxy', 'How requests reach your app and how answers come back.',
+    h('div', { class: 'form-row' },
+      field('App response timeout', timeout, lockHint('timeout', 'How long to wait for your app to start answering. Visitors get "Website unavailable" after that.')),
+      field('Largest upload', maxBody, lockHint('max_body', 'Bigger requests get "Request too large" before they reach your app.'))),
+    field('Headers sent to your app (optional)', reqHeaders, lockHint('request_headers', 'One per line. "Name: value" sets a header, "-Name" removes one. X-Forwarded-For, X-Real-IP and X-Request-Id are always sent.')),
+    field('Headers sent to visitors (optional)', respHeaders, lockHint('response_headers', 'One per line, for example -X-Powered-By to hide what your app runs on.')),
+    h('div', { class: 'option-list' }, compress.el),
+    h('p', { class: 'muted small' }, 'WebSockets and HTTP/2 work without any setting.')),
+  section(5, 'Advanced', 'The defaults suit most sites.',
+    h('div', { class: 'form-row' }, field('HTTPS', tls, locked.has('tls') ? 'Set in the config file.' : ''), field('Security headers', headers)),
+    field('If inspection fails', fail, 'Open keeps your site up if the firewall has a problem; closed is safer but can cause outages.'),
+    field('Paths to skip (optional)', skipPaths, 'One per line. Requests to these paths, and anything below them, are passed to your app without inspection. Use for health checks and trusted webhooks.'),
+    h('div', { class: 'option-list' }, logReq.el, inspectStatic.el)),
+  h('div', { class: 'editor-actions' },
+    h('span', { class: 'muted small editor-actions-note' }, editing ? 'Changes apply immediately, without a restart.' : 'HostWall starts inspecting traffic as soon as you save.'),
+    h('a', { class: 'btn', href: '#/sites' }, 'Cancel'),
+    btn));
+
+  // Warn before leaving with unsaved changes (only a browser close or
+  // reload; in-app links are deliberate).
+  const onUnload = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } };
+  window.addEventListener('beforeunload', onUnload);
+  ctx.onDispose(() => window.removeEventListener('beforeunload', onUnload));
+
+  const aside = [h('section', { class: 'card card-pad' }, check.el)];
+  if (editing) {
+    const stats = st.stats_24h || {};
+    const [tone, healthText] = siteHealth(st);
+    aside.unshift(h('section', { class: 'card card-pad editor-status' },
+      h('div', { class: 'editor-status-head' }, h('span', { class: `dot dot-${tone}`, 'aria-hidden': 'true' }), h('strong', null, healthText)),
+      h('dl', { class: 'props' },
+        h('div', { class: 'prop' }, h('dt', null, 'Requests (24 h)'), h('dd', { class: 'mono-num' }, num(stats.requests || 0))),
+        h('div', { class: 'prop' }, h('dt', null, 'Blocked (24 h)'), h('dd', { class: 'mono-num' }, num(stats.blocked || 0))),
+        h('div', { class: 'prop' }, h('dt', null, 'HTTPS'), h('dd', null, ...(st.certs?.length ? certLine(st.certs[0]) : ['Off'])))),
+      h('div', { class: 'editor-links' },
+        h('a', { class: 'link small', href: `#/attacks?site=${encodeURIComponent(st.domain)}` }, 'Attacks'),
+        h('a', { class: 'link small', href: `#/requests?site=${encodeURIComponent(st.domain)}` }, 'Requests'),
+        h('a', { class: 'link small', href: `#/analytics?site=${encodeURIComponent(st.domain)}` }, 'Analytics'))));
+    if (st.editable) {
+      aside.push(h('section', { class: 'card card-pad danger-zone' },
+        h('h2', null, 'Delete site'),
+        h('p', { class: 'muted small' }, 'HostWall stops serving this site immediately. Its attack history is kept.'),
+        h('button', { class: 'btn btn-sm btn-danger-soft', type: 'button', onClick: () => removeSite(st, async () => { dirty = false; location.hash = '#/sites'; }) },
+          icon('trash', { size: 14 }), 'Delete site')));
+    }
+  } else {
+    aside.push(h('section', { class: 'card card-pad editor-help' },
+      h('h2', null, 'Before you start'),
+      h('ol', { class: 'editor-steps' },
+        h('li', null, 'Point the domain\'s DNS record at this server.'),
+        h('li', null, 'Make sure your app is running and answers on the app address.'),
+        h('li', null, 'Run the connection check, then save. HTTPS certificates are requested automatically.'))));
+  }
+
+  clear(main,
+    crumbs(adding ? 'Add a site' : st.domain),
+    h('div', { class: 'page-head' },
+      h('div', null,
+        h('h1', null, adding ? 'Add a site' : st.domain),
+        h('p', { class: 'page-sub' }, adding ? 'Put HostWall in front of a website. It takes about a minute.' : 'Where visitors go, where your app runs, and how it is protected.'))),
+    h('div', { class: 'site-editor' }, form, h('aside', { class: 'site-editor-aside' }, ...aside)));
+  syncProxy();
+  if (adding) setTimeout(() => domain.focus(), 50);
+}

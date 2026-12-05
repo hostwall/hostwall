@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -59,6 +60,7 @@ type Server struct {
 	EventRetention int      `yaml:"event_retention_days" json:"event_retention_days"`
 	RequestLog     *bool    `yaml:"request_log" json:"request_log"`           // keep a log of every request (default true)
 	RequestLogDays int      `yaml:"request_log_days" json:"request_log_days"` // how long to keep it (default 3)
+	GeoIP          string   `yaml:"geoip" json:"geoip"`                       // "auto" (download DB-IP Lite), "off", or a .mmdb file
 }
 
 // TLS holds automatic HTTPS settings.
@@ -96,6 +98,33 @@ type Site struct {
 	InspectStatic bool `yaml:"inspect_static,omitempty" json:"inspect_static"`
 	// LogRequests adds this site's requests to the request log (default true).
 	LogRequests *bool `yaml:"log_requests,omitempty" json:"log_requests,omitempty"`
+	// RateLimit is the most requests one IP address may make per minute;
+	// more get status 429 (block mode) or are recorded (monitor mode). 0 is off.
+	RateLimit int `yaml:"rate_limit,omitempty" json:"rate_limit"`
+
+	// Reverse proxy settings.
+
+	// HostHeader is the Host header sent to the app: "" keeps the visitor's
+	// host, "upstream" uses the host of the app address, anything else is
+	// sent as written.
+	HostHeader string `yaml:"host_header,omitempty" json:"host_header"`
+	// TLSSkipVerify accepts any certificate from an https:// app address,
+	// for apps with a self-signed certificate.
+	TLSSkipVerify bool `yaml:"tls_skip_verify,omitempty" json:"tls_skip_verify"`
+	// Timeout is how many seconds to wait for the app to start answering;
+	// 0 waits as long as the visitor does.
+	Timeout int `yaml:"timeout,omitempty" json:"timeout"`
+	// MaxBody is the largest request body accepted, e.g. "50MB"; "" is no
+	// limit. Bigger requests get status 413.
+	MaxBody string `yaml:"max_body,omitempty" json:"max_body"`
+	// LoadBalance picks the app address for each request when there are
+	// several: "round_robin" (default) or "ip_hash" (the same visitor always
+	// goes to the same address).
+	LoadBalance string `yaml:"load_balance,omitempty" json:"load_balance"`
+	// RequestHeaders and ResponseHeaders change headers on the way to the
+	// app and back: "Name: value" sets a header, "-Name" removes it.
+	RequestHeaders  []string `yaml:"request_headers,omitempty" json:"request_headers"`
+	ResponseHeaders []string `yaml:"response_headers,omitempty" json:"response_headers"`
 
 	Source string `yaml:"-" json:"source"`
 	// Overrides lists the settings changed in the dashboard for a site from
@@ -281,6 +310,12 @@ func (c *Config) applyDefaults() {
 	if s.RequestLogDays == 0 {
 		s.RequestLogDays = 3
 	}
+	s.GeoIP = strings.TrimSpace(s.GeoIP)
+	if s.GeoIP == "" || strings.EqualFold(s.GeoIP, "auto") {
+		s.GeoIP = "auto"
+	} else if strings.EqualFold(s.GeoIP, "off") {
+		s.GeoIP = "off"
+	}
 	d := &c.Defaults
 	d.Mode, d.Fail, d.Headers = lower(d.Mode), lower(d.Fail), lower(d.Headers)
 	if d.Mode == "" {
@@ -334,6 +369,99 @@ func (c *Config) Normalize(s *Site) {
 		s.Compress = &v
 	}
 	s.SkipPaths = cleanSkipPaths(s.SkipPaths)
+	s.HostHeader = strings.TrimSpace(s.HostHeader)
+	s.MaxBody = strings.TrimSpace(s.MaxBody)
+	s.LoadBalance = lower(s.LoadBalance)
+	if s.LoadBalance == "" {
+		s.LoadBalance = LBRoundRobin
+	}
+	s.RequestHeaders = cleanLines(s.RequestHeaders)
+	s.ResponseHeaders = cleanLines(s.ResponseHeaders)
+}
+
+func cleanLines(in []string) []string {
+	var out []string
+	for _, l := range in {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// Load balancing methods.
+const (
+	LBRoundRobin = "round_robin"
+	LBIPHash     = "ip_hash"
+)
+
+// HeaderRule is one parsed request_headers or response_headers line.
+type HeaderRule struct {
+	Name   string // canonical header name
+	Value  string
+	Remove bool
+}
+
+// headers HostWall manages itself, which header rules can't touch.
+var reservedHeaders = map[string]bool{
+	"Host": true, "Content-Length": true, "Transfer-Encoding": true, "Connection": true,
+	"Upgrade": true, "Te": true, "Trailer": true, "Keep-Alive": true,
+}
+
+// ParseHeaderRules parses "Name: value" and "-Name" lines.
+func ParseHeaderRules(lines []string) ([]HeaderRule, error) {
+	if len(lines) > 30 {
+		return nil, errors.New("at most 30 header changes")
+	}
+	var out []HeaderRule
+	for _, l := range lines {
+		var r HeaderRule
+		if name, ok := strings.CutPrefix(l, "-"); ok {
+			r.Name, r.Remove = strings.TrimSpace(name), true
+		} else {
+			name, value, found := strings.Cut(l, ":")
+			if !found {
+				return nil, fmt.Errorf("header %q must look like \"Name: value\", or \"-Name\" to remove it", l)
+			}
+			r.Name, r.Value = strings.TrimSpace(name), strings.TrimSpace(value)
+		}
+		if !validHeaderName(r.Name) {
+			return nil, fmt.Errorf("%q is not a valid header name", r.Name)
+		}
+		if strings.ContainsAny(r.Value, "\r\n\x00") || len(r.Value) > 1024 {
+			return nil, fmt.Errorf("the value of header %s is not valid", r.Name)
+		}
+		r.Name = http.CanonicalHeaderKey(r.Name)
+		if reservedHeaders[r.Name] {
+			return nil, fmt.Errorf("the %s header is managed by HostWall and can't be changed", r.Name)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func validHeaderName(s string) bool {
+	if s == "" || len(s) > 100 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// MaxBodyBytes returns the request body limit in bytes; 0 is no limit.
+func (s Site) MaxBodyBytes() int64 {
+	if s.MaxBody == "" {
+		return 0
+	}
+	n, err := ParseByteSize(s.MaxBody)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 func cleanSkipPaths(in []string) []string {
@@ -398,6 +526,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Server.RequestLogDays < 1 || c.Server.RequestLogDays > 90 {
 		errs = append(errs, fmt.Errorf("server.request_log_days must be between 1 and 90, not %d", c.Server.RequestLogDays))
+	}
+	if g := c.Server.GeoIP; g != "auto" && g != "off" && !strings.HasSuffix(strings.ToLower(g), ".mmdb") {
+		errs = append(errs, fmt.Errorf("server.geoip must be auto, off or the path of a .mmdb file, not %q", g))
 	}
 	if c.Server.BodyInspect < 1024 {
 		errs = append(errs, fmt.Errorf("server.body_inspect_limit must be at least 1KB"))
@@ -465,7 +596,49 @@ func ValidateSite(s *Site) error {
 			return fmt.Errorf("skip path %q must be a plain path prefix such as /healthz", p)
 		}
 	}
+	if err := validateProxyFields(s); err != nil {
+		return err
+	}
 	return validateSiteFields(SiteDefaults{Mode: s.Mode, Paranoia: s.Paranoia, Fail: s.Fail, Headers: s.Headers})
+}
+
+func validateProxyFields(s *Site) error {
+	if s.HostHeader != "" && s.HostHeader != "upstream" && !ValidHost(strings.TrimSuffix(hostOnly(s.HostHeader), ".")) {
+		return fmt.Errorf("host_header %q must be a hostname, or \"upstream\"", s.HostHeader)
+	}
+	if s.Timeout < 0 || s.Timeout > 3600 {
+		return fmt.Errorf("timeout must be 0 to 3600 seconds, not %d", s.Timeout)
+	}
+	if s.MaxBody != "" {
+		n, err := ParseByteSize(s.MaxBody)
+		if err != nil {
+			return fmt.Errorf("max_body: %w", err)
+		}
+		if n < 1<<10 {
+			return fmt.Errorf("max_body must be at least 1KB")
+		}
+	}
+	if s.LoadBalance != LBRoundRobin && s.LoadBalance != LBIPHash {
+		return fmt.Errorf("load_balance must be round_robin or ip_hash, not %q", s.LoadBalance)
+	}
+	if s.RateLimit != 0 && (s.RateLimit < 10 || s.RateLimit > 1000000) {
+		return fmt.Errorf("rate_limit must be 0 (off) or 10 to 1000000 requests a minute, not %d", s.RateLimit)
+	}
+	if _, err := ParseHeaderRules(s.RequestHeaders); err != nil {
+		return fmt.Errorf("request_headers: %w", err)
+	}
+	if _, err := ParseHeaderRules(s.ResponseHeaders); err != nil {
+		return fmt.Errorf("response_headers: %w", err)
+	}
+	return nil
+}
+
+// hostOnly strips a port from a host header value.
+func hostOnly(h string) string {
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		return host
+	}
+	return h
 }
 
 func validateSiteFields(f SiteDefaults) error {

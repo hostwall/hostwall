@@ -18,6 +18,7 @@ type SiteOverride struct {
 	SkipPaths     *[]string `json:"skip_paths,omitempty"`
 	InspectStatic *bool     `json:"inspect_static,omitempty"`
 	LogRequests   *bool     `json:"log_requests,omitempty"`
+	RateLimit     *int      `json:"rate_limit,omitempty"`
 }
 
 // Empty reports whether the override changes nothing.
@@ -62,6 +63,10 @@ func (o SiteOverride) Apply(s *Site) {
 		s.LogRequests = &v
 		mark("log_requests")
 	}
+	if o.RateLimit != nil {
+		s.RateLimit = *o.RateLimit
+		mark("rate_limit")
+	}
 }
 
 // DiffOverride returns the override that turns base (a normalised file
@@ -102,6 +107,10 @@ func DiffOverride(base, want Site) SiteOverride {
 	if want.LogRequests != nil && *want.LogRequests != base.LogRequestsOn() {
 		v := *want.LogRequests
 		o.LogRequests = &v
+	}
+	if want.RateLimit != base.RateLimit {
+		v := want.RateLimit
+		o.RateLimit = &v
 	}
 	return o
 }

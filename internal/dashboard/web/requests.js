@@ -5,11 +5,13 @@ import {
   openDialog, clear,
 } from './lib.js';
 import { icon } from './icons.js';
+import { ruleDialog } from './access.js';
+import { loadGeo, countryName, countryChip } from './geo.js';
 
 const STATUSES = [['', 'Any status'], ['2xx', '2xx success'], ['3xx', '3xx redirect'], ['4xx', '4xx client error'], ['5xx', '5xx server error']];
 const ACTIONS = [['', 'Any result'], ['allowed', 'Allowed'], ['blocked', 'Blocked'], ['monitored', 'Would block'], ['error', 'Error']];
 const METHODS = [['', 'Any method'], ...['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => [m, m])];
-const FILTER_KEYS = ['site', 'status', 'action', 'method', 'ip', 'q'];
+const FILTER_KEYS = ['site', 'status', 'action', 'method', 'ip', 'country', 'q'];
 const MAX_ROWS = 1000; // rows kept on screen while live
 const LIVE_MS = 3000;
 
@@ -102,6 +104,10 @@ export async function renderRequests(main, ctx, params) {
       chips.push(h('span', { class: 'chip chip-token' }, icon('globe', { size: 13 }), 'IP ', h('span', { class: 'mono' }, f.ip),
         h('button', { type: 'button', class: 'chip-x', 'aria-label': 'Remove IP filter', onClick: () => { f.ip = ''; apply(); } }, icon('close', { size: 12 }))));
     }
+    if (f.country) {
+      chips.push(h('span', { class: 'chip chip-token' }, icon('globe', { size: 13 }), 'Country ', h('strong', null, countryName(f.country)),
+        h('button', { type: 'button', class: 'chip-x', 'aria-label': 'Remove country filter', onClick: () => { f.country = ''; apply(); } }, icon('close', { size: 12 }))));
+    }
     if (FILTER_KEYS.some((k) => f[k])) chips.push(h('a', { class: 'link small clear-all', href: '#/requests' }, 'Clear all filters'));
     activeRow.replaceChildren(...chips);
     activeRow.hidden = !chips.length;
@@ -149,7 +155,7 @@ export async function renderRequests(main, ctx, params) {
     if (!before) { tableCard.hidden = true; tbody.replaceChildren(); shown = 0; topId = 0; status.replaceChildren(skeleton('table', 10)); }
     more.replaceChildren();
     try {
-      const data = await api('/api/requests' + qs({ ...f, before: before || '', limit: 100 }));
+      const [data] = await Promise.all([api('/api/requests' + qs({ ...f, before: before || '', limit: 100 })), loadGeo().catch(() => null)]);
       if (!ctx.alive || my !== seq) return;
       showNotice(data.enabled, data.days);
       status.replaceChildren();
@@ -225,7 +231,7 @@ function row(r) {
   h('td', { class: 'col-action' }, resultBadge(r.action)),
   h('td', { class: 'col-dur num mono-num' }, ms(r.duration_us)),
   h('td', { class: 'col-site' }, h('span', { class: 'truncate', title: r.host }, r.site || r.host)),
-  h('td', { class: 'col-ip' }, h('span', { class: 'mono' }, r.client_ip)));
+  h('td', { class: 'col-ip' }, h('span', { class: 'ip-cell' }, countryChip(r.country), h('span', { class: 'mono' }, r.client_ip))));
   return tr;
 }
 
@@ -249,6 +255,7 @@ function detail(d, close) {
     ['Response size', h('span', { class: 'mono-num' }, bytes(r.bytes))],
     ['Site', r.site || '—'],
     ['Client IP', h('span', { class: 'mono' }, r.client_ip)],
+    r.country ? ['Country', countryChip(r.country, { withName: true })] : null,
     ['User agent', r.user_agent ? h('span', { class: 'mono wrap small' }, r.user_agent) : h('span', { class: 'muted' }, 'none')],
     ['Referer', r.referer ? h('span', { class: 'mono wrap small' }, r.referer) : h('span', { class: 'muted' }, 'none')],
     ['Request ID', h('span', { class: 'path-row' }, h('span', { class: 'mono small' }, r.request_id), copyButton(r.request_id, 'Copy request ID', { cls: 'icon-btn icon-btn-sm' }))],
@@ -256,11 +263,12 @@ function detail(d, close) {
   return [
     h('div', { class: 'req-line' }, h('span', { class: 'method method-lg' }, r.method),
       h('span', { class: 'req-url mono' }, h('span', { class: 'req-host' }, r.host), r.uri)),
-    h('table', { class: 'kv' }, h('tbody', null, rows.map(([k, v]) => h('tr', null, h('th', { scope: 'row' }, k), h('td', null, v))))),
+    h('table', { class: 'kv' }, h('tbody', null, rows.filter(Boolean).map(([k, v]) => h('tr', null, h('th', { scope: 'row' }, k), h('td', null, v))))),
     d.curl ? h('div', { class: 'req-section' },
       h('div', { class: 'card-title-row' }, h('h3', { class: 'eyebrow' }, 'Replay with cURL'), copyButton(d.curl, 'Copy', { withText: true })),
       h('pre', { class: 'code-block mono small wrap' }, d.curl)) : null,
     h('div', { class: 'form-actions' },
+      h('button', { class: 'btn btn-danger-soft', type: 'button', onClick: () => { close(); ruleDialog({ ip: r.client_ip, site: r.site }); } }, icon('ban', { size: 14 }), 'Block this IP'),
       h('button', { class: 'btn', type: 'button', onClick: go(`#/requests?ip=${encodeURIComponent(r.client_ip)}`) }, icon('filter', { size: 14 }), 'Requests from this IP'),
       d.event_id ? h('button', { class: 'btn btn-primary', type: 'button', onClick: go(`#/attacks/${Number(d.event_id)}`) }, icon('shield', { size: 14 }), 'View attack details') : null),
   ];

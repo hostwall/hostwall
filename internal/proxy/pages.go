@@ -5,6 +5,8 @@ import (
 	"html/template"
 	"net/http"
 	"strings"
+
+	"github.com/hostwall/hostwall/internal/storage"
 )
 
 var pageTmpl = template.Must(template.New("page").Parse(`<!DOCTYPE html>
@@ -20,13 +22,14 @@ var pageTmpl = template.Must(template.New("page").Parse(`<!DOCTYPE html>
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:520px;margin:24px;padding:36px 32px;background:var(--card);border-radius:14px;box-shadow:0 1px 3px rgba(0,0,0,.08);border-top:4px solid var(--accent)}
 h1{margin:0 0 8px;font-size:24px}p{margin:8px 0;color:var(--muted)}
-code{font:13px ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--bg);padding:2px 6px;border-radius:4px;color:var(--text)}
+a{color:var(--accent)}code{font:13px ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--bg);padding:2px 6px;border-radius:4px;color:var(--text)}
 footer{margin-top:20px;font-size:12px;color:var(--muted)}
 </style>
 </head>
 <body><main>
 <h1>{{.Title}}</h1>
 <p>{{.Message}}</p>
+{{if .Contact}}<p>Think this is a mistake? <a href="{{.ContactHref}}">{{.Contact}}</a></p>{{end}}
 {{if .RequestID}}<p>If you need help, give the site owner this reference: <code>{{.RequestID}}</code></p>{{end}}
 <footer>Protected by HostWall</footer>
 </main></body></html>`))
@@ -37,6 +40,10 @@ type page struct {
 	Message   string
 	RequestID string
 	Color     template.CSS
+	// Contact is shown as a link on block pages; ContactHref is its target
+	// (mailto: for an email address). html/template drops unsafe schemes.
+	Contact     string
+	ContactHref string
 }
 
 func writePage(w http.ResponseWriter, r *http.Request, p page) {
@@ -57,10 +64,38 @@ func writePage(w http.ResponseWriter, r *http.Request, p page) {
 	}
 }
 
-func blockedPage(status int, requestID string) page {
-	return page{Status: status, Title: "Request blocked",
-		Message:   "This request was blocked by the website's security system because it looked like an attack.",
-		RequestID: requestID, Color: "#d1242f"}
+// blockedPage is the page for a blocked request, with the site's custom
+// text where set.
+func blockedPage(status int, requestID string, custom storage.BlockPage) page {
+	p := page{Status: status, Title: storage.DefaultBlockPage.Title, Message: storage.DefaultBlockPage.Message, RequestID: requestID, Color: "#d1242f"}
+	if custom.Title != "" {
+		p.Title = custom.Title
+	}
+	if custom.Message != "" {
+		p.Message = custom.Message
+	}
+	if c := custom.Contact; c != "" {
+		p.Contact = c
+		p.ContactHref = c
+		if !strings.Contains(c, "://") && strings.Contains(c, "@") {
+			p.ContactHref = "mailto:" + c
+		}
+	}
+	return p
+}
+
+func rateLimitedPage(requestID string, custom storage.BlockPage) page {
+	p := blockedPage(http.StatusTooManyRequests, requestID, custom)
+	p.Title = "Too many requests"
+	p.Message = "You're sending requests faster than this website allows. Please wait a minute and try again."
+	p.Color = "#b45309"
+	return p
+}
+
+func tooLargePage(requestID string) page {
+	return page{Status: http.StatusRequestEntityTooLarge, Title: "Request too large",
+		Message:   "What you sent is bigger than this website accepts.",
+		RequestID: requestID, Color: "#b45309"}
 }
 
 func unavailablePage(requestID string) page {
