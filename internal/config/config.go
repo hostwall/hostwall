@@ -188,6 +188,10 @@ type Site struct {
 	// the top-level challenge settings); "off" (default) leaves it to access
 	// rules.
 	Challenge string `yaml:"challenge,omitempty" json:"challenge"`
+	// FloodThreshold turns on flood protection: when the site gets more
+	// requests than this in one second, it checks every visitor for a while.
+	// 0 is off.
+	FloodThreshold int `yaml:"flood_threshold,omitempty" json:"flood_threshold"`
 
 	// Reverse proxy settings.
 
@@ -780,6 +784,9 @@ func validateProxyFields(s *Site) error {
 	}
 	if len(s.RateLimits) > 20 {
 		return errors.New("rate_limits can have at most 20 rules")
+	}
+	if s.FloodThreshold != 0 && (s.FloodThreshold < 10 || s.FloodThreshold > 10000000) {
+		return fmt.Errorf("flood_threshold must be 0 (off) or 10 to 10000000 requests a second, not %d", s.FloodThreshold)
 	}
 	if s.Challenge != "" && s.Challenge != ChallengeOff && s.Challenge != ChallengeAll {
 		return fmt.Errorf("challenge must be off or all, not %q", s.Challenge)

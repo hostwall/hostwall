@@ -151,11 +151,13 @@ type siteView struct {
 	Editable bool `json:"editable"` // all settings, and delete (dashboard sites)
 	// Configurable: protection settings can be changed here. For config-file
 	// sites they are stored as overrides; Locked lists what only the file sets.
-	Configurable bool            `json:"configurable"`
-	Locked       []string        `json:"locked"`
-	HTTPS        bool            `json:"https"`
-	Certs        []tlsmgr.Status `json:"certs"`
-	Stats        storage.Totals  `json:"stats_24h"`
+	Configurable bool     `json:"configurable"`
+	Locked       []string `json:"locked"`
+	// FloodUntil is set while the site is in flood mode.
+	FloodUntil *time.Time      `json:"flood_until,omitempty"`
+	HTTPS      bool            `json:"https"`
+	Certs      []tlsmgr.Status `json:"certs"`
+	Stats      storage.Totals  `json:"stats_24h"`
 	// Series is hourly traffic over the last 24 hours, for a sparkline.
 	Series []storage.SeriesPoint `json:"series_24h"`
 }
@@ -174,6 +176,9 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request, _ storage.U
 			HTTPS: snap.TLSSites[st.Domain], Stats: stats[st.Domain], Certs: []tlsmgr.Status{}}
 		if !v.Editable {
 			v.Locked = []string{"domain", "aliases", "upstream", "tls", "host_header", "tls_skip_verify", "timeout", "max_body", "load_balance", "request_headers", "response_headers"}
+		}
+		if until, ok := snap.Floods[st.Domain]; ok && until.After(time.Now()) {
+			v.FloodUntil = &until
 		}
 		v.SkipPaths = nonNil(v.SkipPaths)
 		v.RequestHeaders = nonNil(v.RequestHeaders)
@@ -201,13 +206,14 @@ type siteInput struct {
 	TLS      string   `json:"tls"`
 	Headers  string   `json:"headers"`
 
-	Compress      *bool                  `json:"compress"`
-	SkipPaths     []string               `json:"skip_paths"`
-	InspectStatic bool                   `json:"inspect_static"`
-	LogRequests   *bool                  `json:"log_requests"`
-	RateLimit     int                    `json:"rate_limit"`
-	RateLimits    []config.RateLimitRule `json:"rate_limits"`
-	Challenge     string                 `json:"challenge"`
+	Compress       *bool                  `json:"compress"`
+	SkipPaths      []string               `json:"skip_paths"`
+	InspectStatic  bool                   `json:"inspect_static"`
+	LogRequests    *bool                  `json:"log_requests"`
+	RateLimit      int                    `json:"rate_limit"`
+	RateLimits     []config.RateLimitRule `json:"rate_limits"`
+	Challenge      string                 `json:"challenge"`
+	FloodThreshold int                    `json:"flood_threshold"`
 
 	HostHeader      string   `json:"host_header"`
 	TLSSkipVerify   bool     `json:"tls_skip_verify"`
@@ -237,7 +243,7 @@ func (in siteInput) site() config.Site {
 	}
 	return config.Site{Domain: in.Domain, Aliases: aliases, Upstream: ups, Mode: in.Mode, Paranoia: in.Paranoia,
 		Fail: in.Fail, TLS: in.TLS, Headers: in.Headers, Compress: in.Compress, SkipPaths: skip,
-		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit, RateLimits: in.RateLimits, Challenge: in.Challenge,
+		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit, RateLimits: in.RateLimits, Challenge: in.Challenge, FloodThreshold: in.FloodThreshold,
 		HostHeader: in.HostHeader, TLSSkipVerify: in.TLSSkipVerify, Timeout: in.Timeout, MaxBody: in.MaxBody,
 		LoadBalance: in.LoadBalance, RequestHeaders: in.RequestHeaders, ResponseHeaders: in.ResponseHeaders,
 		Source: config.SourceDashboard}
@@ -715,6 +721,7 @@ func (s *Server) handleSystem(w http.ResponseWriter, r *http.Request, _ storage.
 		"started_at":    snap.StartedAt,
 		"last_reload":   snap.LastReload,
 		"reload_error":  snap.ReloadError,
+		"under_attack":  attackState(snap, time.Now()),
 		"waf_build_ms":  snap.WAFBuild.Milliseconds(),
 		"config_path":   c.Path,
 		"data_dir":      c.Server.DataDir,

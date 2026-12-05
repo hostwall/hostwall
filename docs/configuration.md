@@ -241,6 +241,7 @@ sites:
     compress: true
     rate_limit: 600          # requests a minute per IP address; 0 = off
     challenge: "off"         # "all" checks every visitor first
+    flood_threshold: 1000    # requests a second; over it, check every visitor
     rate_limits:             # stricter limits for some paths
       - { path: /login, requests: 10, per: minute, methods: [POST] }
       - { path: /api, requests: 50, per: second }
@@ -269,6 +270,7 @@ sites:
 | `log_requests` | bool | `true` | Record this site's requests in the [request log](#request-log). |
 | `rate_limit` | integer | `0` (off) | The most requests one IP address may make per minute, `10` to `1000000`. See [Rate limiting](#rate-limiting). |
 | `challenge` | `off`, `all` | `off` | `all` asks every visitor to pass a short browser check before they reach the site. See [Visitor checks](#visitor-checks). |
+| `flood_threshold` | integer | `0` (off) | Flood protection: when the whole site gets more requests than this in one second, every new visitor is checked for 10 minutes. `10` to `10000000`. See [Flood protection](#flood-protection). |
 | `rate_limits` | list | `[]` | Stricter limits for paths, such as a login page. Each has a `path`, `requests` (`1` to `1000000`), `per` (`second`, `minute` or `hour`, default `minute`) and optional `methods` such as `[POST]`. At most 20. See [Limits for paths](#limits-for-paths). |
 | `host_header` | `""`, `upstream` or hostname | `""` | The `Host` header sent to your app. `""` sends the visitor's host (what most apps expect). `upstream` sends the host of the upstream address, for hosted services that only answer to their own name. Any other value, such as `internal.example.com`, is sent as written. |
 | `tls_skip_verify` | bool | `false` | Accept any certificate from an `https://` upstream, for an app on your own network with a self-signed certificate. Traffic is still encrypted, but not protected against someone in the middle, so only use it on a network you trust. |
@@ -285,7 +287,7 @@ Notes:
 - Wildcard hostnames such as `*.example.com` pass validation but **don't match any requests yet**. List each hostname in `aliases` instead.
 - An `https://` upstream must have a certificate that is valid for its hostname, unless `tls_skip_verify` is on.
 - WebSockets and HTTP/2 work without any setting.
-- For sites from the config file, the dashboard can change `rate_limit`, `rate_limits` and `challenge` (they're protection settings) but not the reverse proxy settings, which stay in the file like `upstream`.
+- For sites from the config file, the dashboard can change `rate_limit`, `rate_limits`, `challenge` and `flood_threshold` (they're protection settings) but not the reverse proxy settings, which stay in the file like `upstream`.
 
 ### What HostWall sends to your app
 
@@ -367,6 +369,20 @@ Things to know:
 - The answer goes to `/.hostwall/challenge` on the site itself. That path never reaches your app.
 - Requests that got the check page show as **Checked** on the Requests page.
 - The key that signs passes is created on first start and stored in the database, so passes survive restarts and work on every server that shares the database.
+
+### Flood protection
+
+With `flood_threshold` set, HostWall counts all of a site's requests each second. When a second goes over the threshold, the site checks every new visitor for 10 minutes, and each second over the threshold extends that. Visitors who already passed a check keep using the site. The bots behind the flood, which can't pass, get the small check page instead of reaching your app.
+
+- Choose a threshold well above your busiest real traffic: a site that normally peaks at 50 requests a second might use `500`.
+- Each flood is recorded on the **Activity** page, the site is marked on the **Sites** page, and the top bar shows **Flood on** the site. **Stop checking** on the site page, or in the top bar, ends it early.
+- The count is kept by each HostWall server on its own.
+
+Per-address [rate limits](#rate-limiting) still apply first, so a single address sending too much gets `429` either way.
+
+### Under attack mode
+
+**I'm under attack** in the dashboard's top bar checks every new visitor of every site, for 1 hour, 6 hours, 24 hours or until you turn it off. Use it when a flood hits sites without flood protection, or when attacks keep getting through. The top bar shows that it's on and how long is left; click it to turn it off. Turning it on or off is recorded on the Activity page, and it applies to every server that shares the database.
 
 ## Modes
 

@@ -22,6 +22,10 @@ const ACTIONS = {
   'access.delete': ['Deleted access rule', 'trash', 'warn'],
   'settings.request_log': ['Changed request log', 'activity', ''],
   'settings.block_page': ['Changed block page', 'fileWarn', ''],
+  'settings.challenge': ['Changed visitor check', 'shield', ''],
+  'settings.under_attack': ['Under attack mode', 'shield', 'warn'],
+  'site.flood': ['Flood detected', 'zap', 'bad'],
+  'site.flood_end': ['Stopped flood protection', 'shield', ''],
 };
 
 const GROUPS = [['', 'All'], ['auth', 'Sign-ins'], ['site', 'Sites'], ['access', 'Access'], ['exception', 'Exceptions'], ['settings', 'Settings'], ['account', 'Account']];

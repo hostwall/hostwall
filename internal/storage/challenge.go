@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/hostwall/hostwall/internal/config"
 )
@@ -76,4 +77,34 @@ func (d *DB) SaveChallengeSettings(ctx context.Context, c *config.Challenge) err
 		return err
 	}
 	return d.SetSetting(ctx, KeyChallenge, string(data))
+}
+
+// KeyUnderAttack holds when "under attack" mode ends (RFC 3339); unset is
+// off. Forever is stored as UnderAttackForever.
+const KeyUnderAttack = "under_attack"
+
+// UnderAttackForever is the end time of "under attack" mode turned on
+// until someone turns it off.
+var UnderAttackForever = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+
+// UnderAttack returns when "under attack" mode ends; zero means off.
+func (d *DB) UnderAttack(ctx context.Context) (time.Time, error) {
+	v, err := d.Setting(ctx, KeyUnderAttack)
+	if err != nil || v == "" {
+		return time.Time{}, err
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return time.Time{}, nil
+	}
+	return t, nil
+}
+
+// SetUnderAttack turns "under attack" mode on until a time, or off with
+// the zero time.
+func (d *DB) SetUnderAttack(ctx context.Context, until time.Time) error {
+	if until.IsZero() {
+		return d.DeleteSetting(ctx, KeyUnderAttack)
+	}
+	return d.SetSetting(ctx, KeyUnderAttack, until.UTC().Format(time.RFC3339))
 }

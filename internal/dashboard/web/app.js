@@ -211,6 +211,7 @@ function showApp() {
     h('a', { class: 'topbar-brand', href: '#/overview', 'aria-label': 'HostWall overview' }, brand()),
     pill,
     h('div', { class: 'topbar-spacer' }),
+    attackButton(),
     h('button', { class: 'icon-btn kbd-btn', type: 'button', 'aria-label': 'Keyboard shortcuts', title: 'Keyboard shortcuts (?)', onClick: showShortcuts }, icon('keyboard', { size: 18 })),
     themeSwitch(),
     userMenu());
@@ -294,6 +295,7 @@ async function refreshStatus(pill) {
     const monitor = sites.filter((x) => x.mode === 'monitor').length;
     const off = sites.filter((x) => x.mode === 'off').length;
     const certErr = (sys.certs || []).filter((c) => c.state === 'error').length;
+    showAttack(sys.under_attack);
     let tone = 'ok'; let text; let title = '';
     if (!sites.length) { tone = 'idle'; text = 'No sites protected'; title = 'Add a site to start protecting it'; }
     else if (sys.reload_error || certErr) { tone = 'err'; text = 'Needs attention'; title = sys.reload_error ? 'The last configuration change failed' : 'An HTTPS certificate failed'; }
@@ -312,12 +314,109 @@ async function refreshStatus(pill) {
     pill.className = 'status-pill status-idle';
     pill.querySelector('.status-text').textContent = 'Status unavailable';
   }
-  statusTimer = setTimeout(() => refreshStatus(pill), 60000);
+  statusTimer = setTimeout(() => refreshStatus(pill), attack.on || attack.floods.length ? 20000 : 60000);
 }
 document.addEventListener('hw:sites-changed', () => {
   const pill = document.querySelector('.status-pill');
   if (pill) setTimeout(() => refreshStatus(pill), 300);
 });
+
+// ---------- under attack ----------
+
+// attack is the last "under attack" state from /api/system.
+let attack = { on: false, forever: false, until: null, floods: [] };
+
+const ATTACK_FOR = [[60, '1 hour'], [360, '6 hours'], [1440, '24 hours'], [0, 'Until I turn it off']];
+
+function minutesLeft(until) {
+  const m = Math.max(1, Math.round((new Date(until).getTime() - Date.now()) / 60000));
+  return m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} days`;
+}
+
+function attackButton() {
+  return h('button', { class: 'attack-btn', type: 'button', onClick: attackDialog },
+    icon('shield', { size: 15 }), h('span', { class: 'attack-text' }, "I'm under attack"));
+}
+
+function refreshNow() {
+  const pill = document.querySelector('.status-pill');
+  if (pill) refreshStatus(pill);
+}
+
+/** showAttack updates the top bar button from the server's state. */
+function showAttack(st) {
+  attack = { on: false, forever: false, until: null, floods: [], ...(st || {}) };
+  const btn = document.querySelector('.attack-btn');
+  if (!btn) return;
+  const text = btn.querySelector('.attack-text');
+  if (attack.on) {
+    btn.className = 'attack-btn attack-on';
+    text.textContent = attack.forever ? 'Under attack mode' : `Under attack mode · ${minutesLeft(attack.until)}`;
+    btn.title = 'Every visitor of every site is checked. Click to turn it off.';
+  } else if (attack.floods.length) {
+    btn.className = 'attack-btn attack-flood';
+    text.textContent = attack.floods.length === 1 ? `Flood on ${attack.floods[0].site}` : `Floods on ${attack.floods.length} sites`;
+    btn.title = 'Flood protection is checking every new visitor. Click for details.';
+  } else {
+    btn.className = 'attack-btn';
+    text.textContent = "I'm under attack";
+    btn.title = 'Check every visitor of every site, to stop a flood of bots';
+  }
+}
+
+function attackDialog() {
+  const st = attack;
+  openDialog(st.on ? 'Under attack mode is on' : st.floods.length ? 'Flood protection is on' : 'Turn on under attack mode?', (close) => {
+    const err = formError();
+    const done = (msg) => { toast(msg, 'success'); close(); refreshNow(); };
+    const floods = st.floods.length ? h('div', { class: 'attack-floods' },
+      h('div', { class: 'label' }, 'Sites checking every visitor because of a flood'),
+      st.floods.map((f) => {
+        const stop = h('button', { class: 'btn btn-sm', type: 'button' }, 'Stop checking');
+        stop.addEventListener('click', () => busy(stop, async () => {
+          try {
+            await api(`/api/floods/${encodeURIComponent(f.site)}`, { method: 'DELETE' });
+            done(`${f.site} no longer checks every visitor`);
+          } catch (ex) { showFormError(err, ex); }
+        }));
+        return h('div', { class: 'attack-flood-row' },
+          h('span', { class: 'mono truncate' }, f.site), h('span', { class: 'muted small' }, `for ${minutesLeft(f.until)} more`), stop);
+      }),
+      h('p', { class: 'muted small' }, 'Flood protection ends by itself 10 minutes after the flood stops. Stop it early if the traffic is real.')) : null;
+    if (st.on) {
+      const off = h('button', { class: 'btn btn-primary', type: 'button' }, 'Turn off');
+      off.addEventListener('click', () => busy(off, async () => {
+        try {
+          await api('/api/under-attack', { method: 'DELETE' });
+          done('Under attack mode is off');
+        } catch (ex) { showFormError(err, ex); }
+      }));
+      return [
+        h('p', { class: 'muted' }, 'Every new visitor of every site gets a short browser check before they reach it. Visitors who already passed aren\u2019t affected. Scripts and API clients can\u2019t pass, except on paths to skip and from always-allowed addresses.'),
+        h('p', null, st.forever ? 'It stays on until you turn it off.' : `It turns off by itself in ${minutesLeft(st.until)}.`),
+        floods, err,
+        h('div', { class: 'form-actions' }, h('button', { class: 'btn', type: 'button', onClick: close }, 'Keep it on'), off)];
+    }
+    const dur = h('select', { class: 'select' }, ATTACK_FOR.map(([v, label]) => h('option', { value: String(v) }, label)));
+    const on = h('button', { class: 'btn btn-danger', type: 'button' }, icon('shield', { size: 16 }), 'Turn on');
+    on.addEventListener('click', () => busy(on, async () => {
+      try {
+        await api('/api/under-attack', { method: 'PUT', body: { minutes: Number(dur.value) } });
+        done('Under attack mode is on: every new visitor is checked');
+      } catch (ex) { showFormError(err, ex); }
+    }));
+    return [
+      floods,
+      h('p', { class: 'muted' }, 'Use it when your sites are flooded with requests. Every new visitor of every site gets a short browser check first: people pass in about a second without doing anything, while most bots and scripts are stopped.'),
+      h('ul', { class: 'muted small attack-notes' },
+        h('li', null, 'Visitors who already passed a check aren\u2019t asked again.'),
+        h('li', null, 'API clients, apps and search engines can\u2019t pass. Paths to skip and always-allowed addresses are never checked.'),
+        h('li', null, 'Change the kind of check under ', h('a', { class: 'link', href: '#/settings', onClick: close }, 'Settings'), '.')),
+      field('Turn it off after', dur),
+      err,
+      h('div', { class: 'form-actions' }, h('button', { class: 'btn', type: 'button', onClick: close }, 'Cancel'), on)];
+  }, { iconName: 'shield', description: st.on || st.floods.length ? '' : 'Check every visitor before they reach your sites.' });
+}
 
 // ---------- keyboard shortcuts ----------
 

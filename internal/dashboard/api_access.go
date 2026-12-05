@@ -188,7 +188,7 @@ func accessText(a storage.AccessRule) string {
 	case storage.AccessAllow:
 		verb = "always allow"
 	case storage.AccessChallenge:
-		verb = "challenge"
+		verb = "check visitors"
 	}
 	where := "all sites"
 	if a.Site != "" {

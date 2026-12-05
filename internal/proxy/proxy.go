@@ -37,19 +37,22 @@ type Site struct {
 	respHeaders []config.HeaderRule
 	limiter     *rateLimiter
 	pathLimits  []pathLimit
+	flood       *flood // nil when flood protection is off
 }
 
 // Table is an immutable routing table. Reloads build a new Table and swap
 // it in atomically, so in-flight requests finish on the old one.
 type Table struct {
-	challenge *Challenger
-	hosts     map[string]*Site
-	sites     []*Site
-	engine    *waf.Engine
-	trusted   []netip.Prefix
-	httpsPort string // "" if HTTPS is off; "443" or a custom port
-	access    *accessList
-	pages     map[string]storage.BlockPage // custom block pages; "" applies to all sites
+	challenge   *Challenger
+	attackUntil time.Time
+	onFlood     func(site string, threshold int)
+	hosts       map[string]*Site
+	sites       []*Site
+	engine      *waf.Engine
+	trusted     []netip.Prefix
+	httpsPort   string // "" if HTTPS is off; "443" or a custom port
+	access      *accessList
+	pages       map[string]storage.BlockPage // custom block pages; "" applies to all sites
 }
 
 // TableOptions configure NewTable.
@@ -70,12 +73,19 @@ type TableOptions struct {
 	Country func(netip.Addr) string
 	// Challenger runs visitor checks; nil turns them off.
 	Challenger *Challenger
+	// UnderAttackUntil turns on "under attack" mode, which checks every
+	// visitor of every site, until that time. Zero is off.
+	UnderAttackUntil time.Time
+	// OnFlood is called (in its own goroutine) when a site goes over its
+	// flood threshold and starts checking every visitor.
+	OnFlood func(site string, threshold int)
 }
 
 // NewTable builds a routing table from validated sites.
 func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 	t := &Table{hosts: map[string]*Site{}, engine: o.Engine, trusted: o.TrustedProxies,
-		access: compileAccess(o.AccessRules, time.Now(), o.Country), pages: o.BlockPages, challenge: o.Challenger}
+		access: compileAccess(o.AccessRules, time.Now(), o.Country), pages: o.BlockPages, challenge: o.Challenger,
+		attackUntil: o.UnderAttackUntil, onFlood: o.OnFlood}
 	if o.HTTPSAddr != "off" {
 		if _, port, err := net.SplitHostPort(o.HTTPSAddr); err == nil {
 			t.httpsPort = port
@@ -100,6 +110,9 @@ func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 		}
 		s.limiter = limiterFor(sc)
 		s.pathLimits = pathLimitsFor(sc)
+		if sc.FloodThreshold > 0 {
+			s.flood = floodFor(sc.Domain)
+		}
 		s.proxy = newReverseProxy(s, transportFor(o.Transport, sc), o.Recorder, o.Log)
 		t.sites = append(t.sites, s)
 		for _, h := range sc.Hosts() {
@@ -238,6 +251,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(sw, r.Body, site.maxBody)
 	}
 
+	now := time.Now()
+	if site.flood != nil && site.Config.Mode != config.ModeOff && site.flood.hit(now, site.Config.FloodThreshold) {
+		h.log.Warn("flood detected: checking every visitor", "site", site.Config.Domain, "threshold", site.Config.FloodThreshold)
+		if t.onFlood != nil {
+			go t.onFlood(site.Config.Domain, site.Config.FloodThreshold)
+		}
+	}
+
 	// Access rules come first: an allowed address skips inspection, a
 	// blocked one is refused (or only recorded in monitor mode).
 	inspect := shouldInspect(site.Config, t.engine != nil, r)
@@ -296,8 +317,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t.challenge != nil && site.Config.Mode != config.ModeOff && (rule == nil || !rule.allow) &&
-		(site.Config.Challenge == config.ChallengeAll || rule != nil && rule.challenge) && !skipped(site.Config, r) {
-		if !t.challenge.Cleared(r, site.Config.Domain, st.clientIP, time.Now()) {
+		(site.Config.Challenge == config.ChallengeAll || rule != nil && rule.challenge || t.underAttack(now) ||
+			site.flood != nil && site.flood.active(now)) && !skipped(site.Config, r) {
+		if !t.challenge.Cleared(r, site.Config.Domain, st.clientIP, now) {
 			st.outcome.Challenged = true
 			t.challenge.Serve(sw, r, site.Config.Domain, st.clientIP, returnPath(r), "", st.id)
 			if st.event != nil { // recorded in monitor mode before the check

@@ -60,7 +60,7 @@ The Sites page lists every protected site with its domain and aliases, its upstr
 
 - **Add site** opens its own page, with a connection check (DNS and app reachability) beside the settings. See [Add a site](./add-a-site.md).
   - **Where your app runs:** the app address, load balancing (when there are several), the host header sent to the app, and whether to verify an `https://` app's certificate.
-  - **Protection:** mode, paranoia level, a **rate limit per IP address**, **stricter limits for paths** (add a row for each path, for example `/login`, 10 a minute, POST only) and **Check every visitor**, which asks every visitor to pass a short browser check first (see [Visitor checks](./configuration.md#visitor-checks)).
+  - **Protection:** mode, paranoia level, a **rate limit per IP address**, **stricter limits for paths** (add a row for each path, for example `/login`, 10 a minute, POST only) **Flood protection** (check every visitor while the site gets more than a number of requests a second, see [Flood protection](./configuration.md#flood-protection)) and **Check every visitor**, which asks every visitor to pass a short browser check first (see [Visitor checks](./configuration.md#visitor-checks)). While a flood is going on, the site's card and page say so, and **Stop checking** ends it early.
   - **Reverse proxy:** response timeout, largest upload, headers sent to your app and to visitors, and compression.
   - **Advanced:** HTTPS, security headers, what to do if inspection fails, paths to skip, the request log and static file inspection.
   See the [site options](./configuration.md#sites) for what each one does.
@@ -128,10 +128,15 @@ The Activity page is the audit log: who changed what, and when, grouped by day. 
 - sign-ins, failed sign-ins and sign-outs, password changes, and turning two-factor sign-in on or off
 - sites added, changed (with what changed, for example `mode block → monitor`), reset to the config file or deleted
 - exceptions and access rules added or deleted
-- changes to the request log, visitor check and block page settings
+- changes to the request log, visitor check and block page settings, and turning under attack mode on or off
+- floods that flood protection detected, shown as **HostWall**
 - changes made with the `hostwall` command (`site add`, `site mode`, `site remove`, `admin reset`), shown as **Command line**
 
 Each entry shows the user and their IP address. Filter by kind (**Sign-ins**, **Sites**, **Access**, **Exceptions**, **Settings**, **Account**) or search by site, IP, user or details. Entries are kept for 365 days.
+
+## Under attack mode
+
+**I'm under attack** in the top bar checks every new visitor of every site before they reach it. Choose how long (1 hour, 6 hours, 24 hours or until you turn it off) and click **Turn on**. While it's on, the button turns red and shows the time left; click it to turn it off. When a site's [flood protection](./configuration.md#flood-protection) is checking visitors, the button shows **Flood on** the site, with **Stop checking**. See [Under attack mode](./configuration.md#under-attack-mode).
 
 ## Settings and security
 

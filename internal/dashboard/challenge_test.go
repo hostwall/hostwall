@@ -54,7 +54,7 @@ func TestChallengeAccessRuleAPI(t *testing.T) {
 	}
 	st, body := c.call("GET", "/api/audit", nil)
 	entries, _ := body["entries"].([]any)
-	if st != 200 || len(entries) == 0 || entries[0].(map[string]any)["details"] != "challenge on all sites" {
+	if st != 200 || len(entries) == 0 || entries[0].(map[string]any)["details"] != "check visitors on all sites" {
 		t.Fatalf("audit %v", entries)
 	}
 }

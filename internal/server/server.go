@@ -63,6 +63,7 @@ type Server struct {
 	cfgVersion     int64
 	requestLog     bool
 	requestLogDays int
+	attackUntil    time.Time // "under attack" mode ends; zero is off
 }
 
 // LoadConfig loads the config file and applies a data-dir override.
@@ -191,6 +192,10 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	if err != nil {
 		return nil, err
 	}
+	attackUntil, err := s.db.UnderAttack(ctx)
+	if err != nil {
+		return nil, err
+	}
 	trusted, err := config.ParseTrustedProxies(cfg.Server.TrustedProxies)
 	if err != nil {
 		return nil, err
@@ -199,6 +204,7 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 		Engine: engine, TrustedProxies: trusted, HTTPSAddr: cfg.Server.HTTPS,
 		Transport: s.transport, Recorder: s.rec, Log: s.log,
 		AccessRules: access, BlockPages: pages, Country: s.countryLookup(), Challenger: challenger,
+		UnderAttackUntil: attackUntil, OnFlood: s.floodStarted,
 	})
 	if err != nil {
 		return nil, err
@@ -220,6 +226,7 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	s.tlsSites = siteTLS
 	s.wafBuild = engine.BuildTime
 	s.requestLog, s.requestLogDays = logOn, logDays
+	s.attackUntil = attackUntil
 	s.lastReload = time.Now()
 	s.reloadError = ""
 	s.mu.Unlock()
@@ -245,6 +252,15 @@ func (s *Server) challenger(ctx context.Context, cfg *config.Config) (*proxy.Cha
 		}
 	}
 	return proxy.NewChallenger(key, c), nil
+}
+
+// floodStarted records in the activity log that a site went over its
+// flood threshold and now checks every visitor.
+func (s *Server) floodStarted(site string, threshold int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = s.db.AddAudit(ctx, storage.AuditEntry{Actor: "HostWall", Action: "site.flood", Target: site,
+		Details: fmt.Sprintf("more than %d requests a second: checking every visitor for %d minutes", threshold, int(proxy.FloodHold.Minutes()))})
 }
 
 // countryLookup returns the country lookup for country access rules, or
@@ -335,6 +351,7 @@ func (s *Server) Snapshot() dashboard.Snapshot {
 		Config: s.cfg, Sites: s.sites, TLSSites: s.tlsSites, StartedAt: s.startedAt,
 		LastReload: s.lastReload, ReloadError: s.reloadError, WAFBuild: s.wafBuild,
 		RequestLog: s.requestLog, RequestLogDays: s.requestLogDays,
+		UnderAttackUntil: s.attackUntil, Floods: proxy.Floods(time.Now()),
 	}
 }
 

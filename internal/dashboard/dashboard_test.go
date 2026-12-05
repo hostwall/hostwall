@@ -30,7 +30,8 @@ func (b *fakeBackend) Snapshot() Snapshot {
 	for i := range sites {
 		cfg.Normalize(&sites[i])
 	}
-	return Snapshot{Config: cfg, Sites: sites, TLSSites: map[string]bool{}, StartedAt: time.Now()}
+	until, _ := b.db.UnderAttack(context.Background())
+	return Snapshot{Config: cfg, Sites: sites, TLSSites: map[string]bool{}, StartedAt: time.Now(), UnderAttackUntil: until}
 }
 func (b *fakeBackend) Reload(context.Context) error { b.reloads++; return nil }
 func (b *fakeBackend) Certs() *tlsmgr.Manager       { return nil }

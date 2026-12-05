@@ -10,17 +10,18 @@ import (
 // stays the source of truth for the domain, aliases, upstream and TLS; these
 // protection settings are layered on top and can be reset at any time.
 type SiteOverride struct {
-	Mode          *string          `json:"mode,omitempty"`
-	Paranoia      *int             `json:"paranoia,omitempty"`
-	Fail          *string          `json:"fail,omitempty"`
-	Headers       *string          `json:"headers,omitempty"`
-	Compress      *bool            `json:"compress,omitempty"`
-	SkipPaths     *[]string        `json:"skip_paths,omitempty"`
-	InspectStatic *bool            `json:"inspect_static,omitempty"`
-	LogRequests   *bool            `json:"log_requests,omitempty"`
-	RateLimit     *int             `json:"rate_limit,omitempty"`
-	RateLimits    *[]RateLimitRule `json:"rate_limits,omitempty"`
-	Challenge     *string          `json:"challenge,omitempty"`
+	Mode           *string          `json:"mode,omitempty"`
+	Paranoia       *int             `json:"paranoia,omitempty"`
+	Fail           *string          `json:"fail,omitempty"`
+	Headers        *string          `json:"headers,omitempty"`
+	Compress       *bool            `json:"compress,omitempty"`
+	SkipPaths      *[]string        `json:"skip_paths,omitempty"`
+	InspectStatic  *bool            `json:"inspect_static,omitempty"`
+	LogRequests    *bool            `json:"log_requests,omitempty"`
+	RateLimit      *int             `json:"rate_limit,omitempty"`
+	RateLimits     *[]RateLimitRule `json:"rate_limits,omitempty"`
+	Challenge      *string          `json:"challenge,omitempty"`
+	FloodThreshold *int             `json:"flood_threshold,omitempty"`
 }
 
 // Empty reports whether the override changes nothing.
@@ -77,6 +78,10 @@ func (o SiteOverride) Apply(s *Site) {
 		s.Challenge = *o.Challenge
 		mark("challenge")
 	}
+	if o.FloodThreshold != nil {
+		s.FloodThreshold = *o.FloodThreshold
+		mark("flood_threshold")
+	}
 }
 
 // DiffOverride returns the override that turns base (a normalised file
@@ -124,6 +129,10 @@ func DiffOverride(base, want Site) SiteOverride {
 	}
 	if c := lower(want.Challenge); c != "" && c != base.Challenge && !(c == ChallengeOff && base.Challenge == "") {
 		o.Challenge = &c
+	}
+	if want.FloodThreshold != base.FloodThreshold {
+		v := want.FloodThreshold
+		o.FloodThreshold = &v
 	}
 	if want.RateLimits != nil {
 		rl := cleanRateLimits(want.RateLimits)

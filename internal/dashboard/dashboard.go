@@ -39,6 +39,10 @@ type Snapshot struct {
 	RequestLog     bool
 	RequestLogDays int
 	WAFBuild       time.Duration
+	// UnderAttackUntil is when "under attack" mode ends (zero: off).
+	UnderAttackUntil time.Time
+	// Floods are the sites in flood mode and when it ends.
+	Floods map[string]time.Time
 }
 
 // Backend is what the dashboard needs from the running server.
@@ -135,6 +139,10 @@ func New(o Options) *Server {
 	priv("GET /api/geo", s.handleGeo)
 	priv("GET /api/live", s.handleLive)
 	priv("GET /api/analytics", s.handleAnalytics)
+	priv("GET /api/under-attack", s.handleUnderAttack)
+	priv("PUT /api/under-attack", s.handleUnderAttackOn)
+	priv("DELETE /api/under-attack", s.handleUnderAttackOff)
+	priv("DELETE /api/floods/{site}", s.handleFloodEnd)
 	priv("GET /api/settings/challenge", s.handleChallengeSettings)
 	priv("PUT /api/settings/challenge", s.handleChallengeSave)
 	priv("DELETE /api/settings/challenge", s.handleChallengeReset)

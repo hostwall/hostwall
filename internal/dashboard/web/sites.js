@@ -44,6 +44,7 @@ export async function renderSites(main, ctx, params) {
 }
 
 function siteHealth(st) {
+  if (st.flood_until) return ['err', 'Flood: checking every visitor'];
   if ((st.certs || []).some((c) => c.state === 'error')) return ['err', 'HTTPS certificate problem'];
   if (st.mode === 'off') return ['off', 'Inspection off'];
   if (st.mode === 'monitor') return ['warn', 'Monitoring only'];
@@ -100,7 +101,9 @@ function siteOptions(st) {
   if (st.inspect_static) opts.push(h('span', { class: 'site-opt' }, 'Inspects static files'));
   if (st.log_requests === false) opts.push(h('span', { class: 'site-opt' }, 'Request log off'));
   if (st.compress === false) opts.push(h('span', { class: 'site-opt' }, 'Compression off'));
+  if (st.flood_until) opts.push(h('span', { class: 'site-opt site-opt-alert' }, icon('zap', { size: 12 }), 'Flood: checking every visitor'));
   if (st.challenge === 'all') opts.push(h('span', { class: 'site-opt' }, 'Checks every visitor'));
+  if (st.flood_threshold) opts.push(h('span', { class: 'site-opt' }, `Flood protection over ${num(st.flood_threshold)}/s`));
   if (st.rate_limit) opts.push(h('span', { class: 'site-opt' }, `Rate limit ${num(st.rate_limit)}/min`));
   const rl = st.rate_limits || [];
   if (rl.length) opts.push(h('span', { class: 'site-opt', title: rl.map((r) => `${(r.methods || []).join(',')} ${r.path} ${r.requests}/${r.per}`.trim()).join('\n') }, `${rl.length} path ${rl.length === 1 ? 'limit' : 'limits'}`));
@@ -181,7 +184,7 @@ function siteBody(st, overrides = {}) {
     paranoia: st.paranoia || 1, fail: st.fail || 'open', tls: st.tls || 'auto', headers: st.headers || 'basic',
     // Always sent, so changing one setting keeps the others (and their overrides).
     compress: st.compress !== false, skip_paths: st.skip_paths || [], inspect_static: !!st.inspect_static, log_requests: st.log_requests !== false,
-    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
+    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
     max_body: st.max_body || '', load_balance: st.load_balance || 'round_robin', request_headers: st.request_headers || [], response_headers: st.response_headers || [],
     ...overrides,
   };
@@ -278,7 +281,7 @@ export const siteHref = (domain) => `#/sites/${encodeURIComponent(domain)}`;
 const NEW_SITE = {
   domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, fail: 'open', tls: 'auto', headers: 'basic',
   compress: true, skip_paths: [], inspect_static: false, log_requests: true,
-  rate_limit: 0, rate_limits: [], challenge: 'off', host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
+  rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
 };
 
 /**
@@ -402,6 +405,7 @@ export async function renderSiteEditor(main, ctx, arg) {
   hostSel.addEventListener('change', syncProxy);
   const rate = presetSelect([[0, 'Off'], [60, '60 a minute (1 a second)'], [120, '120 a minute'], [300, '300 a minute'], [600, '600 a minute (10 a second)'], [1200, '1,200 a minute'], [3000, '3,000 a minute']], v.rate_limit);
   const pathLimits = pathLimitsEditor(v.rate_limits);
+  const flood = presetSelect([[0, 'Off'], [100, 'Over 100 requests a second'], [300, 'Over 300 requests a second'], [1000, 'Over 1,000 requests a second'], [3000, 'Over 3,000 requests a second'], [10000, 'Over 10,000 requests a second']], v.flood_threshold);
   const checkAll = switchRow(v.challenge === 'all', 'Check every visitor',
     h('span', null, 'Visitors get a short browser check before they reach the site, then aren\u2019t asked again for a while. Use it during an attack or for a site that bots hammer. Paths to skip and always-allowed addresses aren\u2019t checked. ',
       h('a', { class: 'link', href: '#/settings' }, 'Choose the kind of check'), '.'));
@@ -433,7 +437,7 @@ export async function renderSiteEditor(main, ctx, arg) {
         paranoia: Number(paranoia.value), fail: fail.value, tls: tls.value, headers: headers.value,
         compress: compress.input.checked, inspect_static: inspectStatic.input.checked, log_requests: logReq.input.checked,
         skip_paths: skipPaths.value.split('\n').map((x) => x.trim()).filter(Boolean),
-        rate_limit: Number(rate.value), rate_limits: pathLimits.value(), challenge: checkAll.input.checked ? 'all' : 'off', timeout: Number(timeout.value), max_body: maxBody.value,
+        rate_limit: Number(rate.value), rate_limits: pathLimits.value(), challenge: checkAll.input.checked ? 'all' : 'off', flood_threshold: Number(flood.value), timeout: Number(timeout.value), max_body: maxBody.value,
         load_balance: lb.value, tls_skip_verify: !verify.input.checked,
         host_header: hostSel.value === 'visitor' ? '' : hostSel.value === 'upstream' ? 'upstream' : hostCustom.value.trim(),
         request_headers: reqHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
@@ -482,6 +486,7 @@ export async function renderSiteEditor(main, ctx, arg) {
     field('Rate limit per IP address', rate, 'Visitors over the limit get "Too many requests" until the next minute (monitor mode only records them). Always-allowed addresses are never limited.'),
     h('div', { class: 'field' }, h('span', { class: 'label' }, 'Stricter limits for paths (optional)'), pathLimits.el,
       h('div', { class: 'hint' }, 'For pages that attract brute force, like /login or /wp-login.php. A path covers everything below it; the most specific path wins. Counted per IP address, separately from the site limit.')),
+    field('Flood protection', flood, 'When the whole site gets more requests a second than this, every new visitor is checked for 10 minutes, and longer while the flood lasts. Visitors who already passed aren\u2019t affected. Choose a number well above your busiest real traffic.'),
     h('div', { class: 'option-list' }, checkAll.el)),
   section(4, 'Reverse proxy', 'How requests reach your app and how answers come back.',
     h('div', { class: 'form-row' },
@@ -508,6 +513,21 @@ export async function renderSiteEditor(main, ctx, arg) {
   ctx.onDispose(() => window.removeEventListener('beforeunload', onUnload));
 
   const aside = [h('section', { class: 'card card-pad' }, check.el)];
+  if (editing && st.flood_until) {
+    const stop = h('button', { class: 'btn btn-sm', type: 'button' }, 'Stop checking');
+    stop.addEventListener('click', () => busy(stop, async () => {
+      try {
+        await api(`/api/floods/${encodeURIComponent(st.domain)}`, { method: 'DELETE' });
+        toast(`${st.domain} no longer checks every visitor`, 'success');
+        invalidateSites();
+        renderSiteEditor(main, ctx, arg);
+      } catch (ex) { reportError(ex); }
+    }));
+    aside.unshift(h('section', { class: 'card card-pad flood-note', role: 'status' },
+      h('strong', null, 'Flood detected'),
+      h('p', { class: 'muted small' }, `This site got more than ${num(st.flood_threshold)} requests a second, so every new visitor is checked until ${new Date(st.flood_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Visitors who passed aren\u2019t affected.`),
+      stop));
+  }
   if (editing) {
     const stats = st.stats_24h || {};
     const [tone, healthText] = siteHealth(st);
