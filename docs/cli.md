@@ -134,7 +134,7 @@ sudo hostwall status
 ```
 
 ```
-● hostwall v0.1.0 is running (up 3m12s)
+● hostwall v0.2.0 is running (up 3m12s)
   data: /var/lib/hostwall
   config: /etc/hostwall/hostwall.yaml
 
@@ -340,7 +340,7 @@ What it does:
 | Flag | Meaning |
 | --- | --- |
 | `--check` | Only report whether a newer version is available |
-| `--version <tag>` | Install this version instead of the latest, for example `v0.1.2` |
+| `--version <tag>` | Install this version instead of the latest, for example `v0.2.1` |
 | `--yes` | Don't ask for confirmation |
 | `--force` | Install even if the version isn't newer. Also needed to replace a development (`dev`) build. |
 
@@ -349,9 +349,9 @@ sudo hostwall upgrade --check
 ```
 
 ```
-Installed: v0.1.0
-Available: v0.1.1
-A new version is available: run `sudo hostwall upgrade`. Notes: https://github.com/hostwall/hostwall/releases/tag/v0.1.1
+Installed: v0.2.0
+Available: v0.2.1
+A new version is available: run `sudo hostwall upgrade`. Notes: https://github.com/hostwall/hostwall/releases/tag/v0.2.1
 ```
 
 In Docker, pull the new image instead (see [Install: Docker](./install.md#docker)).
@@ -363,7 +363,7 @@ hostwall version
 ```
 
 ```
-hostwall v0.1.0 (commit 1a2b3c4, built 2026-12-01T10:00:00Z, linux/amd64, go1.26.0)
+hostwall v0.2.0 (commit 1a2b3c4, built 2026-12-01T10:00:00Z, linux/amd64, go1.26.0)
 ```
 
 `-v` and `--version` work too. Include this line in bug reports.

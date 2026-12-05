@@ -3,7 +3,7 @@
 This guide takes you from an empty Linux server to a website protected by HostWall in about 5 minutes. You will install HostWall, open the dashboard, add your site in monitor mode, send a harmless test attack, and then switch to blocking.
 
 > [!NOTE]
-> HostWall is at v0.1. Start every site in **monitor mode** (the default) and switch to block mode once you have checked for false alarms.
+> HostWall is at v0.2. Start every site in **monitor mode** (the default) and switch to block mode once you have checked for false alarms.
 
 ## What you need
 

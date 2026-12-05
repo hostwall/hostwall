@@ -415,11 +415,11 @@ The Docker image sets `HOSTWALL_CONFIG=/etc/hostwall/hostwall.yaml`, `HOSTWALL_D
 
 | Variable | Example | Effect |
 | --- | --- | --- |
-| `HOSTWALL_VERSION` | `v0.1.0` | Install this version instead of the latest |
+| `HOSTWALL_VERSION` | `v0.2.0` | Install this version instead of the latest |
 | `HOSTWALL_NO_SERVICE` | `1` | Only install the binary; no user, directories or systemd service |
-| `HOSTWALL_BASE_URL` | `https://mirror.example.com/hostwall/v0.1.0` | Download release files from this URL instead of GitHub. Requires `HOSTWALL_VERSION`. |
+| `HOSTWALL_BASE_URL` | `https://mirror.example.com/hostwall/v0.2.0` | Download release files from this URL instead of GitHub. Requires `HOSTWALL_VERSION`. |
 
-Pass them to `sh`: `curl -fsSL https://www.hostwall.io/install | HOSTWALL_VERSION=v0.1.0 sh`.
+Pass them to `sh`: `curl -fsSL https://www.hostwall.io/install | HOSTWALL_VERSION=v0.2.0 sh`.
 
 ## Full example
 

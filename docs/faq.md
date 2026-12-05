@@ -14,9 +14,9 @@
 
 HostWall is a single Go process with a built-in SQLite database, so there are no extra containers or database servers to feed.
 
-Honest numbers for v0.1:
+Honest numbers for v0.2:
 
-- **Latency:** in development, inspecting a clean request takes about 1 to 2 ms. The goal for v0.1 is under 1 ms added.
+- **Latency:** in development, inspecting a clean request takes about 1 to 2 ms. The goal is under 1 ms added.
 - **Memory:** the target is under 128 MB for a small site. The compiled OWASP Core Rule Set is the largest part. The **Settings** page shows HostWall's current memory use.
 - **Reloads:** each configuration change (a new site, an "Allow this" exception) recompiles the rule set in the background. The log line `configuration applied ... waf_compile=...` shows how long that took. Requests keep flowing while it happens.
 
@@ -32,7 +32,7 @@ Under a flood, HostWall drops security *events* (and logs how many) rather than 
 - **Footprint:** SafeLine runs as about 7 Docker containers with PostgreSQL and needs around 1 GB of RAM. HostWall is one binary with a built-in database, and Docker is optional.
 - **Editions:** SafeLine has a paid Pro edition. HostWall has no paid edition.
 - **Platforms:** SafeLine runs on Linux only. HostWall builds for Linux, Windows and macOS.
-- **Today, SafeLine does much more.** It has rate limiting, bot challenges, an auth gate and a waiting room, and its detection is proven in production. HostWall v0.1 has none of those protection features yet (rate limits and bot challenges are planned for v0.2), and its detection is the OWASP Core Rule Set until the semantic engine lands in v0.3.
+- **Today, SafeLine does much more.** It has rate limiting, bot challenges, an auth gate and a waiting room, and its detection is proven in production. HostWall v0.2 has per-IP rate limits and IP and country block lists, but no bot challenges, auth gate or waiting room yet, and its detection is the OWASP Core Rule Set until the semantic engine lands in v0.3.
 
 ## How does HostWall compare with BunkerWeb?
 
@@ -41,7 +41,7 @@ Under a flood, HostWall drops security *events* (and logs how many) rather than 
 - **Detection:** both use the OWASP Core Rule Set. BunkerWeb runs it in ModSecurity; HostWall runs it in [Coraza](https://coraza.io/), a Go implementation of the same rule language.
 - **Footprint:** BunkerWeb is usually 3 to 4 services (with Docker recommended) and a database. HostWall is one binary.
 - **Editions:** BunkerWeb has a Pro edition; some features, such as anti-DDoS, load balancing, custom pages and Prometheus metrics, are Pro-only. HostWall has no paid edition, and every feature on its roadmap is free.
-- **Today, BunkerWeb does much more:** rate limiting, bot challenges, country blocking, bad-behavior bans and much more. HostWall v0.1 covers the core: proxy, HTTPS, CRS, monitor mode and a dashboard.
+- **Today, BunkerWeb does much more:** rate limiting, bot challenges, country blocking, bad-behavior bans and much more. HostWall v0.2 covers the core (proxy, HTTPS, CRS, monitor mode and a dashboard) plus per-IP rate limits, IP and country blocking and traffic analytics, but not yet bot challenges or bad-behavior bans.
 
 ## How does HostWall compare with ModSecurity + nginx?
 
@@ -59,7 +59,7 @@ A detailed table is in [comparison.md](./comparison.md). Figures for other produ
 
 ## Is HostWall production ready?
 
-**Not yet.** HostWall is at **v0.1**, the first public release. It works end to end, and the detection comes from the mature OWASP Core Rule Set, but the code around it is new and hasn't had wide real-world use or a security audit.
+**Not yet.** HostWall is at **v0.2**, its first public release. It works end to end, and the detection comes from the mature OWASP Core Rule Set, but the code around it is new and hasn't had wide real-world use or a security audit.
 
 If you try it on a real site:
 

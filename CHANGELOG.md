@@ -4,6 +4,10 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+The first public release.
+
 ### Added
 
 - **Geolocation** with HostWall's own MaxMind DB (`.mmdb`) reader, with no extra dependency. The free DB-IP Lite country database is downloaded and kept up to date automatically (`server.geoip: auto`), or use `off` or your own file. Countries are shown next to every IP address: attacks, requests, the overview and the activity log. Filter attacks and requests by country.
@@ -14,9 +18,7 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 - **Rate limiting** per IP address for each site (`rate_limit`, requests a minute). Visitors over the limit get a 429 page in block mode and are recorded as "Rate limit exceeded".
 - **Reverse proxy options** for each site: the `host_header` sent to the app, `tls_skip_verify` for apps with a self-signed certificate, a response `timeout`, the largest upload (`max_body`), `load_balance: ip_hash` for sticky visitors, and `request_headers` / `response_headers` to set or remove headers. All of them are on the site page too.
 
-### Changed
-
-- Adding and editing a site happens on its own page instead of a dialog, with the connection check, the site's status and links to its attacks, requests and analytics beside the settings.
+- Add and edit sites on their own page, with the connection check, the site's status and links to its attacks, requests and analytics beside the settings.
 - **Access rules** page: block IP addresses and CIDR ranges, or always allow trusted ones, per site or for all sites, with an optional expiry (1 hour to 90 days). **Block this IP** on attacks and requests. Blocked addresses get the block page and show up on the Attacks page as "IP on block list", with **Unblock** on the detail page. Allowed addresses skip inspection; monitor mode only records; off ignores the rules.
 - **Activity** page (audit log): sign-ins and failed sign-ins, password and two-factor changes, site, exception, access rule and settings changes, from the dashboard and the `hostwall` command, with the user and IP. Filter, search, kept for 365 days.
 - Custom **block page** text in **Settings**: title, message and an optional contact (email or link), for all sites or per site, with a live preview.
@@ -53,3 +55,6 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 - Changing TLS settings now logs that a restart is needed.
 - `hostwall backup` and `restore` work when run as root against a data directory owned by the service user.
 - On Windows, path-traversal and command-injection rules missed attacks. Coraza's path normalization turned `/` into `\`; hostwall now uses a portable version.
+
+[Unreleased]: https://github.com/hostwall/hostwall/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/hostwall/hostwall/releases/tag/v0.2.0
