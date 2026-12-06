@@ -38,7 +38,8 @@ type Site struct {
 	respHeaders []config.HeaderRule
 	limiter     *rateLimiter
 	pathLimits  []pathLimit
-	flood       *flood // nil when flood protection is off
+	flood       *flood        // nil when flood protection is off
+	gate        *passwordGate // nil without a password
 }
 
 // Table is an immutable routing table. Reloads build a new Table and swap
@@ -122,6 +123,7 @@ func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 		if sc.FloodThreshold > 0 {
 			s.flood = floodFor(sc.Domain)
 		}
+		s.gate = newPasswordGate(sc.Password)
 		s.proxy = newReverseProxy(s, transportFor(o.Transport, sc), o.Recorder, o.Log)
 		t.sites = append(t.sites, s)
 		for _, h := range sc.Hosts() {
@@ -349,6 +351,29 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Password gate: covered paths need a user name and password.
+	if site.gate != nil && site.Config.Mode != config.ModeOff {
+		switch site.gate.check(r, st.clientIP, now) {
+		case gateAsk:
+			st.outcome.Blocked = true
+			askPassword(sw, r, site.Config.Domain, st.id)
+			return
+		case gateLocked:
+			st.outcome.Blocked = true
+			if firstBotEvent(site.Config.Domain, "password", st.clientIP, now) {
+				ev := passwordEvent(r, site, st)
+				ev.Action = storage.ActionBlocked
+				ev.Status = http.StatusTooManyRequests
+				h.rec.Event(ev)
+			}
+			sw.Header().Set("Retry-After", "900")
+			writePage(sw, r, passwordLockedPage(st.id))
+			return
+		}
+		if site.Config.Password.Covers(cleanRulePath("/" + r.URL.Path)) {
+			r.Header.Del("Authorization") // the password is for HostWall, not the app
+		}
+	}
 	// Visitor checks: the answer to a check, then the check page for
 	// visitors without a pass.
 	if t.challenge != nil && r.URL.Path == ChallengePath && r.Method == http.MethodPost && site.Config.Mode != config.ModeOff {

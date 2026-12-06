@@ -180,6 +180,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request, _ storage.U
 		if until, ok := snap.Floods[st.Domain]; ok && until.After(time.Now()) {
 			v.FloodUntil = &until
 		}
+		v.Site = scrubSite(v.Site)
 		v.SkipPaths = nonNil(v.SkipPaths)
 		v.RequestHeaders = nonNil(v.RequestHeaders)
 		v.RateLimits = nonNil(v.RateLimits)
@@ -215,6 +216,11 @@ type siteInput struct {
 	Challenge      string                 `json:"challenge"`
 	FloodThreshold int                    `json:"flood_threshold"`
 	Bots           config.SiteBots        `json:"bots"`
+	// Password is the password gate; nil turns it off. A user without a
+	// password keeps the one already saved.
+	Password *passwordInput `json:"password"`
+	// password is Password with the passwords hashed, set by the handler.
+	password *config.SitePassword
 
 	HostHeader      string   `json:"host_header"`
 	TLSSkipVerify   bool     `json:"tls_skip_verify"`
@@ -244,7 +250,7 @@ func (in siteInput) site() config.Site {
 	}
 	return config.Site{Domain: in.Domain, Aliases: aliases, Upstream: ups, Mode: in.Mode, Paranoia: in.Paranoia,
 		Fail: in.Fail, TLS: in.TLS, Headers: in.Headers, Compress: in.Compress, SkipPaths: skip,
-		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit, RateLimits: in.RateLimits, Challenge: in.Challenge, FloodThreshold: in.FloodThreshold, Bots: in.Bots,
+		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit, RateLimits: in.RateLimits, Challenge: in.Challenge, FloodThreshold: in.FloodThreshold, Bots: in.Bots, Password: in.password,
 		HostHeader: in.HostHeader, TLSSkipVerify: in.TLSSkipVerify, Timeout: in.Timeout, MaxBody: in.MaxBody,
 		LoadBalance: in.LoadBalance, RequestHeaders: in.RequestHeaders, ResponseHeaders: in.ResponseHeaders,
 		Source: config.SourceDashboard}
@@ -280,7 +286,7 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request, u storage.User
 	} else {
 		s.audit(r, u.Email, "site.create", site.Domain, fmt.Sprintf("mode %s, app %s", site.Mode, strings.Join(site.Upstream, ", ")))
 	}
-	s.reloadAndRespond(w, ctx, map[string]any{"site": site})
+	s.reloadAndRespond(w, ctx, map[string]any{"site": scrubSite(site)})
 }
 
 func (s *Server) reloadAndRespond(w http.ResponseWriter, ctx context.Context, body map[string]any) {
@@ -296,6 +302,11 @@ func (s *Server) reloadAndRespond(w http.ResponseWriter, ctx context.Context, bo
 func (s *Server) handleSiteCreate(w http.ResponseWriter, r *http.Request, u storage.User) {
 	var in siteInput
 	if !readJSON(w, r, &in) {
+		return
+	}
+	var err error
+	if in.password, err = resolvePassword(in.Password, nil); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	site := in.site()
@@ -330,6 +341,11 @@ func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request, u stor
 	}
 	if in.Domain == "" {
 		in.Domain = domain
+	}
+	var err error
+	if in.password, err = resolvePassword(in.Password, existing.Password); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if existing.Source != config.SourceDashboard {
 		s.saveOverride(w, r, u, domain, in)
@@ -385,7 +401,7 @@ func (s *Server) saveOverride(w http.ResponseWriter, r *http.Request, u storage.
 	if hadOld {
 		s.audit(r, u.Email, "site.update", domain, siteChanges(old, check))
 	}
-	s.reloadAndRespond(w, r.Context(), map[string]any{"site": check})
+	s.reloadAndRespond(w, r.Context(), map[string]any{"site": scrubSite(check)})
 }
 
 func normList(in []string) []string {

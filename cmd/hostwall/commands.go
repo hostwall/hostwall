@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -685,5 +686,36 @@ func cmdAdmin(args []string, stdout io.Writer) error {
 	_ = db.AddAudit(context.Background(), storage.AuditEntry{Actor: "cli", Action: "account.reset", Target: server.AdminUser, Details: "new password, 2FA off, everyone signed out"})
 	_ = server.WriteInitialAdmin(cfg.Server.DataDir, password)
 	fmt.Fprintf(stdout, "✔ Admin access reset (2FA is off; everyone was signed out).\n\n  Username: %s\n  Password: %s\n\nYou'll choose a new password when you sign in.\n", server.AdminUser, password)
+	return nil
+}
+
+// cmdHashPassword prints the bcrypt hash of a password read from standard
+// input, for password gates written in the config file. The password is
+// read from input, not the command line, so it stays out of shell history.
+func cmdHashPassword(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("hash-password", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprint(stderr, "Usage: hostwall hash-password\n\nReads a password from standard input and prints its hash for a site's\npassword.users[].hash in the config file. For example:\n\n  hostwall hash-password < password.txt\n")
+	}
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		fs.Usage()
+		return errUsage
+	}
+	fmt.Fprint(stderr, "Password (10 or more characters, then Enter): ")
+	line, err := bufio.NewReader(io.LimitReader(stdin, 1024)).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	pw := strings.TrimRight(line, "\r\n")
+	fmt.Fprintln(stderr)
+	hash, err := auth.HashPassword(pw)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(stdout, hash)
 	return nil
 }

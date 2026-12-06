@@ -103,6 +103,7 @@ function siteOptions(st) {
   if (st.compress === false) opts.push(h('span', { class: 'site-opt' }, 'Compression off'));
   if (st.flood_until) opts.push(h('span', { class: 'site-opt site-opt-alert' }, icon('zap', { size: 12 }), 'Flood: checking every visitor'));
   const bt = st.bots || {};
+  if (st.password) opts.push(h('span', { class: 'site-opt' }, st.password.paths?.length ? 'Password on some paths' : 'Password protected'));
   if (bt.ai_crawlers === 'block') opts.push(h('span', { class: 'site-opt' }, 'Blocks AI crawlers'));
   if (bt.seo_tools === 'block') opts.push(h('span', { class: 'site-opt' }, 'Blocks SEO crawlers'));
   if (bt.fake_bots === 'allow') opts.push(h('span', { class: 'site-opt' }, 'Lets fake bots in'));
@@ -188,7 +189,7 @@ function siteBody(st, overrides = {}) {
     paranoia: st.paranoia || 1, fail: st.fail || 'open', tls: st.tls || 'auto', headers: st.headers || 'basic',
     // Always sent, so changing one setting keeps the others (and their overrides).
     compress: st.compress !== false, skip_paths: st.skip_paths || [], inspect_static: !!st.inspect_static, log_requests: st.log_requests !== false,
-    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block', ...(st.bots || {}) }, host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
+    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block', ...(st.bots || {}) }, password: st.password || null, host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
     max_body: st.max_body || '', load_balance: st.load_balance || 'round_robin', request_headers: st.request_headers || [], response_headers: st.response_headers || [],
     ...overrides,
   };
@@ -285,7 +286,7 @@ export const siteHref = (domain) => `#/sites/${encodeURIComponent(domain)}`;
 const NEW_SITE = {
   domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, fail: 'open', tls: 'auto', headers: 'basic',
   compress: true, skip_paths: [], inspect_static: false, log_requests: true,
-  rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block' }, host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
+  rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block' }, password: null, host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
 };
 
 /**
@@ -317,6 +318,48 @@ function pathLimitsEditor(rules) {
   return {
     el: h('div', { class: 'rl-editor' }, list, empty, add),
     value: () => [...list.children].map((r) => r.value()).filter((r) => r.path),
+  };
+}
+
+/**
+ * passwordEditor edits a site's password gate: a switch, the paths it
+ * covers and its users. Saved passwords are never sent to the browser; a
+ * user left without a new password keeps the saved one. value() returns
+ * what to save, or null when the gate is off.
+ */
+function passwordEditor(pw) {
+  const on = switchRow(Boolean(pw), 'Ask for a password',
+    'Visitors need a user name and password to reach the site, or the paths you list. Handy for a staging site or an admin area. Wrong passwords from one address are limited.');
+  const paths = h('textarea', { rows: '2', placeholder: '/admin\n/wp-admin', spellcheck: 'false', class: 'mono' });
+  paths.value = (pw?.paths || []).join('\n');
+  const list = h('div', { class: 'pw-rows' });
+  const sync = () => { add.disabled = list.children.length >= 100; };
+  const row = (u = { name: '' }, saved = false) => {
+    const name = h('input', { type: 'text', value: u.name, placeholder: 'User name', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'User name', maxlength: '64' });
+    const pass = h('input', { type: 'password', value: '', placeholder: saved ? 'Saved \u2014 type to change' : 'Password (10+ characters)', autocomplete: 'new-password', 'aria-label': 'Password' });
+    const del = h('button', { type: 'button', class: 'icon-btn icon-btn-sm danger', title: 'Remove', 'aria-label': 'Remove this user',
+      onClick: () => { el.remove(); sync(); list.dispatchEvent(new Event('input', { bubbles: true })); } }, icon('trash', { size: 14 }));
+    const el = h('div', { class: 'pw-row' }, name, pass, del);
+    el.value = () => ({ name: name.value.trim(), password: pass.value });
+    return el;
+  };
+  const add = h('button', { type: 'button', class: 'btn btn-sm', onClick: () => { const r = row(); list.append(r); sync(); r.querySelector('input').focus(); } },
+    icon('plus', { size: 14 }), 'Add a user');
+  (pw?.users || []).forEach((u) => list.append(row(u, true)));
+  if (!list.children.length) list.append(row());
+  sync();
+  const body = h('div', { class: 'pw-body' },
+    field('Paths (optional)', paths, 'One per line, like /admin; each covers everything below it, in any case. Leave empty to protect the whole site.'),
+    h('div', { class: 'field' }, h('span', { class: 'label' }, 'Users'), list, add));
+  const toggle = () => { body.hidden = !on.input.checked; };
+  on.input.addEventListener('change', toggle);
+  toggle();
+  return {
+    el: h('div', { class: 'option-list' }, on.el, body),
+    value: () => (on.input.checked ? {
+      paths: paths.value.split('\n').map((x) => x.trim()).filter(Boolean),
+      users: [...list.children].map((r) => r.value()).filter((u) => u.name || u.password),
+    } : null),
   };
 }
 
@@ -409,6 +452,7 @@ export async function renderSiteEditor(main, ctx, arg) {
   hostSel.addEventListener('change', syncProxy);
   const rate = presetSelect([[0, 'Off'], [60, '60 a minute (1 a second)'], [120, '120 a minute'], [300, '300 a minute'], [600, '600 a minute (10 a second)'], [1200, '1,200 a minute'], [3000, '3,000 a minute']], v.rate_limit);
   const pathLimits = pathLimitsEditor(v.rate_limits);
+  const password = passwordEditor(v.password);
   const aiBots = select('ai_crawlers', [['allow', 'Allow'], ['block', 'Block']], v.bots.ai_crawlers);
   const seoBots = select('seo_tools', [['allow', 'Allow'], ['block', 'Block']], v.bots.seo_tools);
   const fakeBots = switchRow(v.bots.fake_bots !== 'allow', 'Block fake search engine bots',
@@ -445,7 +489,7 @@ export async function renderSiteEditor(main, ctx, arg) {
         paranoia: Number(paranoia.value), fail: fail.value, tls: tls.value, headers: headers.value,
         compress: compress.input.checked, inspect_static: inspectStatic.input.checked, log_requests: logReq.input.checked,
         skip_paths: skipPaths.value.split('\n').map((x) => x.trim()).filter(Boolean),
-        rate_limit: Number(rate.value), rate_limits: pathLimits.value(), challenge: checkAll.input.checked ? 'all' : 'off', flood_threshold: Number(flood.value), bots: { ai_crawlers: aiBots.value, seo_tools: seoBots.value, fake_bots: fakeBots.input.checked ? 'block' : 'allow' }, timeout: Number(timeout.value), max_body: maxBody.value,
+        rate_limit: Number(rate.value), rate_limits: pathLimits.value(), challenge: checkAll.input.checked ? 'all' : 'off', flood_threshold: Number(flood.value), bots: { ai_crawlers: aiBots.value, seo_tools: seoBots.value, fake_bots: fakeBots.input.checked ? 'block' : 'allow' }, password: password.value(), timeout: Number(timeout.value), max_body: maxBody.value,
         load_balance: lb.value, tls_skip_verify: !verify.input.checked,
         host_header: hostSel.value === 'visitor' ? '' : hostSel.value === 'upstream' ? 'upstream' : hostCustom.value.trim(),
         request_headers: reqHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
@@ -454,6 +498,9 @@ export async function renderSiteEditor(main, ctx, arg) {
       if (hostSel.value === 'custom' && !body.host_header) return showFormError(err, new Error('Enter the host header to send, or choose another option.'));
       if (body.rate_limits.some((x) => !x.path.startsWith('/'))) return showFormError(err, new Error('Each limited path starts with /, e.g. /login.'));
       if (body.rate_limits.some((x) => !(x.requests >= 1))) return showFormError(err, new Error('Each path limit needs at least 1 request.'));
+      if (body.password && !body.password.users.length) return showFormError(err, new Error('Add a user to the password, or turn it off.'));
+      if (body.password && body.password.users.some((u) => !u.name)) return showFormError(err, new Error('Every password user needs a name.'));
+      if (body.password && body.password.paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each password path starts with /, e.g. /admin.'));
       if (body.skip_paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each path to skip starts with /, e.g. /healthz.'));
       if (!body.domain) return showFormError(err, new Error('Enter the domain of the site.'));
       if (!body.upstream.length) return showFormError(err, new Error('Enter the address of your app, e.g. localhost:3000.'));
@@ -500,7 +547,8 @@ export async function renderSiteEditor(main, ctx, arg) {
       field('AI crawlers', aiBots, 'GPTBot, ClaudeBot, PerplexityBot, Common Crawl, Bytespider and others that collect pages for AI.'),
       field('SEO crawlers', seoBots, 'AhrefsBot, SemrushBot, Majestic and other SEO tools.')),
     h('div', { class: 'option-list' }, fakeBots.el),
-    h('p', { class: 'muted small' }, 'Verified search engines skip visitor checks and the site\u2019s rate limit, so your pages stay in search results.')),
+    h('p', { class: 'muted small' }, 'Verified search engines skip visitor checks and the site\u2019s rate limit, so your pages stay in search results.'),
+    password.el),
   section(4, 'Reverse proxy', 'How requests reach your app and how answers come back.',
     h('div', { class: 'form-row' },
       field('App response timeout', timeout, lockHint('timeout', 'How long to wait for your app to start answering. Visitors get "Website unavailable" after that.')),

@@ -74,7 +74,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 - [x] IP, country, ASN, reverse-DNS, user-agent and URL allow / block / greylist *Greylist is "Check visitors". Own MMDB reader for DB-IP Lite country and ASN databases.*
 - [ ] Threat feeds: cloud-ip-ranges, DNS blocklists, CrowdSec blocklist import
 - [x] Automatic ban for bad behaviour (many 4xx, scanners) *Attacks and 404s per address within a window; temporary block rules.*
-- [ ] Password gate (basic auth) per site or path
+- [x] Password gate (basic auth) per site or path
 - [ ] Load balancing with health checks; HTTP/3
 - [ ] DNS challenge and wildcard certificates; custom certificates
 - [ ] CORS settings; custom block and error pages; redirects; Brotli *Custom block page text (title, message, contact) per site is done.*

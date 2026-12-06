@@ -46,6 +46,11 @@ func siteChanges(a, b config.Site) string {
 		}
 	}
 	add("mode", a.Mode, b.Mode)
+	if pa, pb := passwordText(a.Password), passwordText(b.Password); pa != pb {
+		add("password", pa, pb)
+	} else if a.Password != nil && b.Password != nil && fmt.Sprint(a.Password.Users) != fmt.Sprint(b.Password.Users) {
+		out = append(out, "password changed")
+	}
 	add("paranoia", strconv.Itoa(a.Paranoia), strconv.Itoa(b.Paranoia))
 	add("if inspection fails", a.Fail, b.Fail)
 	add("HTTPS", a.TLS, b.TLS)

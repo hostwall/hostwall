@@ -191,3 +191,49 @@ func TestBans(t *testing.T) {
 		}
 	}
 }
+
+func TestSitePassword(t *testing.T) {
+	hash := "$2a$12$" + strings.Repeat("a", 53)
+	s := Site{Domain: "shop.example.com", Upstream: StringList{"localhost:3000"},
+		Password: &SitePassword{Paths: []string{"admin/", "/wp-admin//"}, Users: []PasswordUser{{Name: " alice ", Hash: hash}}}}
+	Default().Normalize(&s)
+	if err := ValidateSite(&s); err != nil {
+		t.Fatal(err)
+	}
+	if s.Password.Paths[0] != "/admin" || s.Password.Paths[1] != "/wp-admin" || s.Password.Users[0].Name != "alice" {
+		t.Fatalf("normalized %+v", s.Password)
+	}
+	if !s.Password.Covers("/admin") || !s.Password.Covers("/admin/x") || s.Password.Covers("/administrator") || s.Password.Covers("/") {
+		t.Fatal("Covers")
+	}
+	for _, bad := range []SitePassword{
+		{Users: []PasswordUser{{Name: "a:b", Hash: hash}}},
+		{Users: []PasswordUser{{Name: "a", Hash: "plain"}}},
+		{Users: []PasswordUser{{Name: "a", Hash: hash}, {Name: "A", Hash: hash}}},
+		{Paths: []string{"/x"}},
+	} {
+		b := bad
+		s2 := Site{Domain: "a.example.com", Upstream: StringList{"localhost:3000"}, Password: &b}
+		Default().Normalize(&s2)
+		if ValidateSite(&s2) == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	// Overrides: turning the file's gate off, and on.
+	base := s
+	want := s
+	want.Password = nil
+	o := DiffOverride(base, want)
+	got := base
+	o.Apply(&got)
+	if got.Password != nil {
+		t.Fatalf("override off: %+v", got.Password)
+	}
+	base.Password = nil
+	o = DiffOverride(base, s)
+	got = base
+	o.Apply(&got)
+	if got.Password == nil || got.Password.Users[0].Name != "alice" {
+		t.Fatalf("override on: %+v", got.Password)
+	}
+}

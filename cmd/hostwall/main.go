@@ -27,6 +27,7 @@ Commands:
   backup     Write config, data and certificates to one file
   restore    Restore from a backup file
   admin      Reset dashboard access ("admin reset")
+  hash-password  Hash a password for a site's password gate
   upgrade    Upgrade to the latest signed release
   version    Print version information
   help       Show this help
@@ -79,6 +80,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdAdmin(rest, stdout)
 	case "upgrade":
 		err = cmdUpgrade(rest, stdout)
+	case "hash-password":
+		err = cmdHashPassword(rest, os.Stdin, stdout, stderr)
 	case "internal-running": // used by upgrade; not listed in help
 		err = cmdRunning(rest, stdout)
 	default:

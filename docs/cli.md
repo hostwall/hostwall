@@ -17,6 +17,7 @@ hostwall <command> [flags]
 | [`backup`](#backup) | Write config, data and certificates to one file |
 | [`restore`](#restore) | Restore from a backup file |
 | [`admin reset`](#admin-reset) | Give `admin` a new random password and turn 2FA off, for example after losing your phone |
+| [`hash-password`](#hash-password) | Hash a password for a site's password gate |
 | [`upgrade`](#upgrade) | Upgrade to the latest signed release |
 | [`version`](#version) | Print version information |
 | `help` | Show the command list |
@@ -320,6 +321,21 @@ You'll choose a new password when you sign in.
 ```
 
 The new password is also written to `/var/lib/hostwall/initial-admin.txt`. Sign in with it, choose your own password, and turn 2FA back on in **Settings**.
+
+## hash-password
+
+Read a password from standard input and print its bcrypt hash, for a site's `password.users[].hash` in the config file (see [Password gate](./configuration.md#password-gate)). The password is read from input, not the command line, so it stays out of your shell history. It must be 10 to 72 characters.
+
+```sh
+hostwall hash-password
+```
+
+```
+Password (10 or more characters, then Enter): my staging password
+$2a$12$Vq0m2y...
+```
+
+What you type is shown on screen; to keep it hidden, read it from a file: `hostwall hash-password < password.txt`.
 
 ## upgrade
 

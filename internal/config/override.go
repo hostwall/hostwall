@@ -23,6 +23,9 @@ type SiteOverride struct {
 	Challenge      *string          `json:"challenge,omitempty"`
 	FloodThreshold *int             `json:"flood_threshold,omitempty"`
 	Bots           *SiteBots        `json:"bots,omitempty"`
+	// Password replaces the file's password gate; one without users turns
+	// it off.
+	Password *SitePassword `json:"password,omitempty"`
 }
 
 // Empty reports whether the override changes nothing.
@@ -83,6 +86,15 @@ func (o SiteOverride) Apply(s *Site) {
 		s.FloodThreshold = *o.FloodThreshold
 		mark("flood_threshold")
 	}
+	if o.Password != nil {
+		if len(o.Password.Users) == 0 {
+			s.Password = nil
+		} else {
+			p := *o.Password
+			s.Password = &p
+		}
+		mark("password")
+	}
 	if o.Bots != nil {
 		s.Bots = *o.Bots
 		s.Bots.normalize()
@@ -135,6 +147,14 @@ func DiffOverride(base, want Site) SiteOverride {
 	}
 	if c := lower(want.Challenge); c != "" && c != base.Challenge && !(c == ChallengeOff && base.Challenge == "") {
 		o.Challenge = &c
+	}
+	if !reflect.DeepEqual(want.Password, base.Password) {
+		if want.Password == nil {
+			o.Password = &SitePassword{}
+		} else {
+			p := *want.Password
+			o.Password = &p
+		}
 	}
 	if wb := want.Bots; wb != (SiteBots{}) {
 		wb.normalize()

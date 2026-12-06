@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/hostwall/hostwall/internal/auth"
 )
 
 func TestRunExitCodes(t *testing.T) {
@@ -93,5 +95,18 @@ func TestSiteCommandsAndBackup(t *testing.T) {
 	}
 	if code := run([]string{"site", "remove", "shop.test", "--config", cfg, "--data", restoreData}, &out, &errOut); code != 0 {
 		t.Fatalf("remove: %q", errOut.String())
+	}
+}
+
+func TestHashPassword(t *testing.T) {
+	var out, errOut strings.Builder
+	if err := cmdHashPassword(nil, strings.NewReader("a long password\n"), &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if h := strings.TrimSpace(out.String()); !auth.CheckPassword(h, "a long password") {
+		t.Fatalf("hash %q", h)
+	}
+	if err := cmdHashPassword(nil, strings.NewReader("short\n"), &out, &errOut); err == nil {
+		t.Fatal("short password accepted")
 	}
 }

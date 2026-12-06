@@ -214,6 +214,93 @@ func (c Challenge) Validate() error {
 	return nil
 }
 
+// SitePassword is a password gate (HTTP basic authentication).
+type SitePassword struct {
+	// Paths limits the gate to these paths and everything below them;
+	// empty means the whole site.
+	Paths []string `yaml:"paths,omitempty" json:"paths"`
+	// Users who can sign in.
+	Users []PasswordUser `yaml:"users" json:"users"`
+}
+
+// PasswordUser is one user of a password gate.
+type PasswordUser struct {
+	Name string `yaml:"name" json:"name"`
+	// Hash is the password's bcrypt hash; "hostwall hash-password" makes one.
+	Hash string `yaml:"hash" json:"hash"`
+}
+
+// MaxPasswordUsers is the most users a password gate can have.
+const MaxPasswordUsers = 100
+
+func (p *SitePassword) normalize() {
+	for i, pa := range p.Paths {
+		pa = strings.TrimSpace(pa)
+		if pa != "" && pa != "/" {
+			pa = strings.TrimSuffix(path.Clean("/"+pa), "/")
+		}
+		p.Paths[i] = pa
+	}
+	for i := range p.Users {
+		p.Users[i].Name = strings.TrimSpace(p.Users[i].Name)
+		p.Users[i].Hash = strings.TrimSpace(p.Users[i].Hash)
+	}
+}
+
+func (p *SitePassword) validate() error {
+	if len(p.Users) == 0 {
+		return errors.New("password needs at least one user")
+	}
+	if len(p.Users) > MaxPasswordUsers {
+		return fmt.Errorf("password can have at most %d users", MaxPasswordUsers)
+	}
+	seen := map[string]bool{}
+	for _, u := range p.Users {
+		switch {
+		case u.Name == "" || len(u.Name) > 64:
+			return errors.New("password user names must be 1 to 64 characters")
+		case strings.ContainsAny(u.Name, ":\r\n"):
+			return fmt.Errorf("password user name %q can't contain a colon", u.Name)
+		case seen[strings.ToLower(u.Name)]:
+			return fmt.Errorf("password user %q is listed twice", u.Name)
+		case !IsBcryptHash(u.Hash):
+			return fmt.Errorf("password user %q needs a bcrypt hash (run hostwall hash-password)", u.Name)
+		}
+		seen[strings.ToLower(u.Name)] = true
+	}
+	for _, pa := range p.Paths {
+		if pa == "" || !strings.HasPrefix(pa, "/") {
+			return fmt.Errorf("password paths start with /, not %q", pa)
+		}
+	}
+	return nil
+}
+
+// IsBcryptHash reports whether h looks like a bcrypt hash.
+func IsBcryptHash(h string) bool {
+	return len(h) == 60 && (strings.HasPrefix(h, "$2a$") || strings.HasPrefix(h, "$2b$") || strings.HasPrefix(h, "$2y$"))
+}
+
+// Covers reports whether the gate covers a cleaned request path, in any
+// case.
+func (p *SitePassword) Covers(reqPath string) bool {
+	if p == nil {
+		return false
+	}
+	if len(p.Paths) == 0 {
+		return true
+	}
+	// Any case: some apps (IIS, for one) treat /ADMIN as /admin.
+	reqPath = strings.ToLower(reqPath)
+	for _, pa := range p.Paths {
+		pa = strings.ToLower(pa)
+		if pa == "/" || reqPath == pa || strings.HasPrefix(reqPath, pa+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // Bot actions.
 const (
 	BotAllow = "allow"
@@ -305,6 +392,9 @@ type Site struct {
 	FloodThreshold int `yaml:"flood_threshold,omitempty" json:"flood_threshold"`
 	// Bots says what to do with AI crawlers, SEO crawlers and fake bots.
 	Bots SiteBots `yaml:"bots,omitempty" json:"bots"`
+	// Password asks visitors for a user name and password before they reach
+	// the site, or some of its paths. Nil: no password.
+	Password *SitePassword `yaml:"password,omitempty" json:"password,omitempty"`
 
 	// Reverse proxy settings.
 
@@ -590,6 +680,13 @@ func (c *Config) Normalize(s *Site) {
 	s.LoadBalance = lower(s.LoadBalance)
 	s.RateLimits = cleanRateLimits(s.RateLimits)
 	s.Bots.normalize()
+	if s.Password != nil {
+		if len(s.Password.Users) == 0 && len(s.Password.Paths) == 0 {
+			s.Password = nil
+		} else {
+			s.Password.normalize()
+		}
+	}
 	if s.Challenge = lower(s.Challenge); s.Challenge == "" {
 		s.Challenge = ChallengeOff
 	}
@@ -917,6 +1014,11 @@ func validateProxyFields(s *Site) error {
 	}
 	if len(s.RateLimits) > 20 {
 		return errors.New("rate_limits can have at most 20 rules")
+	}
+	if s.Password != nil {
+		if err := s.Password.validate(); err != nil {
+			return err
+		}
 	}
 	if err := s.Bots.validate(); err != nil {
 		return err

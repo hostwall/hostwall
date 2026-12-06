@@ -31,7 +31,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | IP / country / ASN / rDNS / user-agent / URL lists, greylist | ✅ | ✅ | ✅ | ✅ | ✅ All six, with block, check visitors (greylist) and allow |
 | Threat-intelligence IP feeds | ✅ (better in Pro) | ✅ | ? | ✅ | Phase 2: cloud-ip-ranges, DNS blocklists, CrowdSec lists |
 | Automatic ban for bad behaviour | ? | ✅ | ✅ | ✅ | ✅ After many attacks or 404s; temporary, visible, removable |
-| Password gate in front of a site | ✅ | ✅ | ➖ | ➖ | Phase 2 |
+| Password gate in front of a site | ✅ | ✅ | ➖ | ➖ | ✅ Per site or path, with lockout |
 | SSO (OpenID Connect) in front of a site | ? | 💰 | ➖ | ➖ | Phase 3 |
 | Waiting room | ✅ | ➖ | ➖ | ➖ | Phase 4 |
 | Dynamic HTML/JS protection | ✅ | ➖ | ➖ | ➖ | Phase 4, optional ⚠️ |

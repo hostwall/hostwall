@@ -51,6 +51,10 @@ const (
 	CategorySEOBot    = "SEO crawler blocked"
 )
 
+// CategoryPasswordGuessing is the event category for an address locked
+// out of a password gate after too many wrong passwords.
+const CategoryPasswordGuessing = "Password guessing"
+
 // CategoryRateLimited is the event category for requests over a site's
 // per-IP rate limit.
 const CategoryRateLimited = "Rate limit exceeded"

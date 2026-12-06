@@ -319,6 +319,7 @@ sites:
 | `rate_limit` | integer | `0` (off) | The most requests one IP address may make per minute, `10` to `1000000`. See [Rate limiting](#rate-limiting). |
 | `challenge` | `off`, `all` | `off` | `all` asks every visitor to pass a short browser check before they reach the site. See [Visitor checks](#visitor-checks). |
 | `flood_threshold` | integer | `0` (off) | Flood protection: when the whole site gets more requests than this in one second, every new visitor is checked for 10 minutes. `10` to `10000000`. See [Flood protection](#flood-protection). |
+| `password` | map | none | Ask for a user name and password before visitors reach the site or some of its paths. See [Password gate](#password-gate). |
 | `bots` | map | see notes | What to do with well-known crawlers: `ai_crawlers` (`allow` or `block`, default `allow`), `seo_tools` (`allow` or `block`, default `allow`) and `fake_bots` (`block` or `allow`, default `block`). See [Bots](#bots). |
 | `rate_limits` | list | `[]` | Stricter limits for paths, such as a login page. Each has a `path`, `requests` (`1` to `1000000`), `per` (`second`, `minute` or `hour`, default `minute`) and optional `methods` such as `[POST]`. At most 20. See [Limits for paths](#limits-for-paths). |
 | `host_header` | `""`, `upstream` or hostname | `""` | The `Host` header sent to your app. `""` sends the visitor's host (what most apps expect). `upstream` sends the host of the upstream address, for hosted services that only answer to their own name. Any other value, such as `internal.example.com`, is sent as written. |
@@ -336,7 +337,7 @@ Notes:
 - Wildcard hostnames such as `*.example.com` pass validation but **don't match any requests yet**. List each hostname in `aliases` instead.
 - An `https://` upstream must have a certificate that is valid for its hostname, unless `tls_skip_verify` is on.
 - WebSockets and HTTP/2 work without any setting.
-- For sites from the config file, the dashboard can change `rate_limit`, `rate_limits`, `challenge`, `flood_threshold` and `bots` (they're protection settings) but not the reverse proxy settings, which stay in the file like `upstream`.
+- For sites from the config file, the dashboard can change `rate_limit`, `rate_limits`, `challenge`, `flood_threshold`, `bots` and `password` (they're protection settings) but not the reverse proxy settings, which stay in the file like `upstream`.
 
 ### What HostWall sends to your app
 
@@ -432,6 +433,31 @@ Per-address [rate limits](#rate-limiting) still apply first, so a single address
 ### Under attack mode
 
 **I'm under attack** in the dashboard's top bar checks every new visitor of every site, for 1 hour, 6 hours, 24 hours or until you turn it off. Use it when a flood hits sites without flood protection, or when attacks keep getting through. The top bar shows that it's on and how long is left; click it to turn it off. Turning it on or off is recorded on the Activity page, and it applies to every server that shares the database.
+
+## Password gate
+
+`password` puts a user name and password in front of a site, or only some of its paths: a staging site, an admin area, a tool only your team uses. The browser shows its own sign-in box (HTTP basic authentication).
+
+```yaml
+sites:
+  - domain: staging.example.com
+    upstream: localhost:3000
+    password:
+      paths: [/admin]          # leave out to protect the whole site
+      users:
+        - name: alice
+          hash: $2a$12$...      # from: hostwall hash-password
+```
+
+- **paths:** each path covers everything below it, in any case, so `/admin` also covers `/Admin/users` and `/admin;x=1`. Without paths, the whole site asks for a password.
+- **users:** up to 100. The hash is a bcrypt hash: run `hostwall hash-password` and type the password (10 characters or more), or add users in the dashboard, which hashes the password for you. Passwords themselves are never stored.
+- The gate applies to every visitor, including always-allowed addresses, and to every mode but off.
+- After 10 wrong passwords in 15 minutes an address gets "Too many sign-in attempts" (429) until the 15 minutes pass, and the Attacks page records **Password guessing**.
+- A correct sign-in is remembered in memory for 10 minutes, so the slow password check doesn't run on every request.
+- The `Authorization` header is removed before the request reaches your app. If your app uses basic authentication itself, don't put a HostWall password on the same paths.
+- Use HTTPS: with plain HTTP the password crosses the network readable.
+
+The dashboard can change `password` for every site (it's a protection setting).
 
 ## Bots
 
