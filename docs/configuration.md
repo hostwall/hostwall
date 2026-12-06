@@ -306,7 +306,7 @@ sites:
 | --- | --- | --- | --- |
 | `domain` | hostname | required | The site's main hostname. Lowercased; a trailing dot is removed. Each hostname can belong to only one site. |
 | `aliases` | list of hostnames | `[]` | More hostnames for the same site, such as `www.example.com`. Each gets its own certificate. |
-| `upstream` | upstream, or a list | required | Where your app listens: `localhost:3000`, `http://10.0.0.5:8080` or `https://app.internal`. With several upstreams, requests are shared between them (see `load_balance`). There are no health checks yet. |
+| `upstream` | upstream, or a list | required | Where your app listens: `localhost:3000`, `http://10.0.0.5:8080` or `https://app.internal`. With several upstreams, requests are shared between them (see `load_balance`), and one that stops answering is skipped (see [Health checks and failover](#health-checks-and-failover)). |
 | `mode` | `monitor`, `block`, `off` | `defaults.mode` | See [Modes](#modes). |
 | `paranoia` | `1` to `4` | `defaults.paranoia` | See [Paranoia levels](#paranoia-levels). |
 | `fail` | `open`, `closed` | `defaults.fail` | See [Fail open or closed](#fail-open-or-closed). |
@@ -328,6 +328,7 @@ sites:
 | `timeout` | seconds | `0` (no limit) | How long to wait for your app to start answering, `0` to `3600`. After that the visitor gets a `502` "Website unavailable" page. Long downloads and WebSockets are not cut off once the answer has started. |
 | `max_body` | size | `""` (no limit) | The largest request body accepted, such as `10MB`. Bigger requests get a `413` "Request too large" page and never reach your app. At least `1KB`. This is separate from `server.body_inspect_limit`, which only limits how much of the body the WAF reads. |
 | `load_balance` | `round_robin`, `ip_hash` | `round_robin` | How requests are shared between several upstreams. `round_robin` takes turns. `ip_hash` always sends the same visitor (IP address) to the same upstream, for apps that keep sessions in memory. |
+| `health_check` | map | none | Ask each upstream for a page now and then (`path`, and `interval` in seconds, default 10) and send no traffic to one that stops answering. See [Health checks and failover](#health-checks-and-failover). |
 | `request_headers` | list | `[]` | Headers changed on the way to your app: `"Name: value"` sets a header, `"-Name"` removes one. At most 30. `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade` and other hop-by-hop headers can't be changed. |
 | `response_headers` | list | `[]` | The same, on the way back to the visitor, for example `"-X-Powered-By"` to hide what your app runs on. Applied after the [security header preset](#security-header-presets), so a rule here wins. |
 
@@ -434,6 +435,34 @@ Per-address [rate limits](#rate-limiting) still apply first, so a single address
 ### Under attack mode
 
 **I'm under attack** in the dashboard's top bar checks every new visitor of every site, for 1 hour, 6 hours, 24 hours or until you turn it off. Use it when a flood hits sites without flood protection, or when attacks keep getting through. The top bar shows that it's on and how long is left; click it to turn it off. Turning it on or off is recorded on the Activity page, and it applies to every server that shares the database.
+
+## Health checks and failover
+
+With several upstreams, HostWall keeps traffic away from one that's down.
+
+**Always on:** when an upstream refuses the connection or can't be reached, it gets no traffic for 5 seconds, then 10, 20 and so on up to a minute while it keeps failing, and is tried again after each pause. A request that has no body (a page view, say) is sent to another upstream straight away, so the visitor doesn't notice; nothing had reached the failed upstream. A request with a body (a form, an upload) gets "Website unavailable", because its body can't be sent twice.
+
+**Health checks** also notice an app that accepts connections but has stopped working:
+
+```yaml
+sites:
+  - domain: shop.example.com
+    upstream: [10.0.0.5:3000, 10.0.0.6:3000]
+    health_check:
+      path: /healthz     # any page; an answer below 500 counts as up
+      interval: 10       # seconds between checks, 2 to 3600
+```
+
+- Each upstream is asked for `path` every `interval` seconds, with the site's host header and the user agent `HostWall health check`. It has 5 seconds to answer (or the interval, if shorter).
+- An answer below 500 means up, so a redirect to a login page or a 404 is fine. An error from 500 up, a refused connection or no answer counts as a failure.
+- After 2 failures in a row the upstream gets no traffic; one good answer brings it back.
+- With a health check, only a good check brings an upstream back, not the pause above.
+
+When every upstream is down, requests still go to the usual one, in case it's back, and visitors get "Website unavailable" (502) otherwise.
+
+The Sites page shows each upstream with a green or red dot and the reason it's down, and the Overview page shows **Needs attention**. The log says `app address is down` and `app address is back up`. Health checks also help with a single upstream: you see that the app is down before your visitors tell you.
+
+`health_check` is a proxy setting: dashboard sites change it on the site page, config-file sites in the file.
 
 ## Password gate
 

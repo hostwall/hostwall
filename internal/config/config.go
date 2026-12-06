@@ -214,6 +214,18 @@ func (c Challenge) Validate() error {
 	return nil
 }
 
+// HealthCheck is an active check of a site's app addresses.
+type HealthCheck struct {
+	// Path is requested from each address, e.g. /healthz. An answer below
+	// 500 counts as healthy.
+	Path string `yaml:"path" json:"path"`
+	// Interval is the seconds between checks (default 10).
+	Interval int `yaml:"interval,omitempty" json:"interval"`
+}
+
+// DefaultHealthInterval is the seconds between health checks.
+const DefaultHealthInterval = 10
+
 // Site HTTPS settings.
 const (
 	TLSAuto   = "auto"   // a certificate from Let's Encrypt (or the configured ACME CA)
@@ -427,6 +439,10 @@ type Site struct {
 	// several: "round_robin" (default) or "ip_hash" (the same visitor always
 	// goes to the same address).
 	LoadBalance string `yaml:"load_balance,omitempty" json:"load_balance"`
+	// HealthCheck asks each app address for a page now and then, and sends
+	// no traffic to an address that stops answering. Nil only notices
+	// addresses that refuse connections.
+	HealthCheck *HealthCheck `yaml:"health_check,omitempty" json:"health_check,omitempty"`
 	// RequestHeaders and ResponseHeaders change headers on the way to the
 	// app and back: "Name: value" sets a header, "-Name" removes it.
 	RequestHeaders  []string `yaml:"request_headers,omitempty" json:"request_headers"`
@@ -708,6 +724,14 @@ func (c *Config) Normalize(s *Site) {
 	}
 	if s.LoadBalance == "" {
 		s.LoadBalance = LBRoundRobin
+	}
+	if s.HealthCheck != nil {
+		s.HealthCheck.Path = strings.TrimSpace(s.HealthCheck.Path)
+		if s.HealthCheck.Path == "" {
+			s.HealthCheck = nil
+		} else if s.HealthCheck.Interval == 0 {
+			s.HealthCheck.Interval = DefaultHealthInterval
+		}
 	}
 	s.RequestHeaders = cleanLines(s.RequestHeaders)
 	s.ResponseHeaders = cleanLines(s.ResponseHeaders)
@@ -1030,6 +1054,14 @@ func validateProxyFields(s *Site) error {
 	}
 	if s.LoadBalance != LBRoundRobin && s.LoadBalance != LBIPHash {
 		return fmt.Errorf("load_balance must be round_robin or ip_hash, not %q", s.LoadBalance)
+	}
+	if hc := s.HealthCheck; hc != nil {
+		if !strings.HasPrefix(hc.Path, "/") || strings.ContainsAny(hc.Path, " \t\r\n#") {
+			return fmt.Errorf("health_check.path must be a path like /healthz, not %q", hc.Path)
+		}
+		if hc.Interval < 2 || hc.Interval > 3600 {
+			return fmt.Errorf("health_check.interval must be 2 to 3600 seconds, not %d", hc.Interval)
+		}
 	}
 	if s.RateLimit != 0 && (s.RateLimit < 10 || s.RateLimit > 1000000) {
 		return fmt.Errorf("rate_limit must be 0 (off) or 10 to 1000000 requests a minute, not %d", s.RateLimit)

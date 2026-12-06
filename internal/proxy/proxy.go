@@ -30,6 +30,7 @@ type Site struct {
 	Config    config.Site
 	TLS       bool // served over HTTPS, with an automatic certificate or your own
 	upstreams []*url.URL
+	health    []*upstream // per upstream; nil without a Health tracker
 	next      atomic.Uint64
 	proxy     *httputil.ReverseProxy
 
@@ -89,6 +90,9 @@ type TableOptions struct {
 	Bots *bots.Verifier
 	// Banner bans addresses that misbehave; nil turns automatic bans off.
 	Banner *Banner
+	// Health tracks which app addresses answer; nil sends traffic to every
+	// address regardless.
+	Health *Health
 	// CustomCertHosts are the hostnames (lower case) that your own
 	// certificates cover, for sites with tls: custom.
 	CustomCertHosts map[string]bool
@@ -130,11 +134,23 @@ func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 			s.flood = floodFor(sc.Domain)
 		}
 		s.gate = newPasswordGate(sc.Password)
-		s.proxy = newReverseProxy(s, transportFor(o.Transport, sc), o.Recorder, o.Log)
+		transport := transportFor(o.Transport, sc)
+		if o.Health != nil {
+			s.health = o.Health.track(sc, s.upstreams, transport)
+			transport = &failover{site: s, health: o.Health, next: transport}
+		}
+		s.proxy = newReverseProxy(s, transport, o.Recorder, o.Log)
 		t.sites = append(t.sites, s)
 		for _, h := range sc.Hosts() {
 			t.hosts[h] = s
 		}
+	}
+	if o.Health != nil {
+		keep := make(map[string]bool, len(sites))
+		for _, sc := range sites {
+			keep[sc.Domain] = true
+		}
+		o.Health.retain(keep)
 	}
 	return t, nil
 }
@@ -239,6 +255,7 @@ type reqState struct {
 	id       string
 	clientIP string
 	proto    string // scheme the client used
+	upstream int    // the app address used, plus one; 0 before it is chosen
 	outcome  recorder.Outcome
 	event    *storage.Event
 }
@@ -568,7 +585,11 @@ func newReverseProxy(s *Site, transport http.RoundTripper, rec *recorder.Recorde
 			if st != nil {
 				ip = st.clientIP
 			}
-			up := s.upstreams[s.pickUpstream(ip)]
+			idx := s.pickUpstream(ip)
+			if st != nil {
+				st.upstream = idx + 1
+			}
+			up := s.upstreams[idx]
 			pr.SetURL(up)
 			switch s.Config.HostHeader {
 			case "":

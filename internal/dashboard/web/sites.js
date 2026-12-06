@@ -44,6 +44,9 @@ export async function renderSites(main, ctx, params) {
 }
 
 function siteHealth(st) {
+  const down = (st.upstream_health || []).filter((u) => !u.up).length;
+  if (down && down === (st.upstream_health || []).length) return ['err', 'App not answering'];
+  if (down) return ['err', down === 1 ? 'An app address is down' : 'Some app addresses are down'];
   if (st.flood_until) return ['err', 'Flood: checking every visitor'];
   if ((st.certs || []).some((c) => c.state === 'error')) return ['err', 'HTTPS certificate problem'];
   if (st.mode === 'off') return ['off', 'Inspection off'];
@@ -77,7 +80,7 @@ function siteCard(st, configPath, reload) {
         sparkline(series.slice(0, -1).map((p) => p.requests), { tone: tone === 'warn' ? 'amber' : 'accent', label: `Requests per hour over the last 24 hours for ${st.domain}` }))),
     h('dl', { class: 'site-props' },
       h('div', null, h('dt', null, icon('server', { size: 14 }), ups.length > 1 ? 'Upstreams' : 'Upstream'),
-        h('dd', null, ups.map((u) => h('span', { class: 'mono truncate', title: u }, u)))),
+        h('dd', null, ups.map((u, i) => upstreamLine(u, (st.upstream_health || [])[i])))),
       h('div', null, h('dt', null, icon('lock', { size: 14 }), 'HTTPS'), h('dd', null, httpsState(st))),
       h('div', null, h('dt', null, icon('settings', { size: 14 }), 'Rules'),
         h('dd', null, `Paranoia ${st.paranoia || 1} · headers ${st.headers || 'basic'} · fail ${st.fail || 'open'}`)),
@@ -92,6 +95,18 @@ function siteCard(st, configPath, reload) {
         st.configurable ? h('a', { class: 'btn btn-sm btn-ghost', href: siteHref(st.domain) }, icon('edit', { size: 14 }), 'Edit') : null,
         changed ? h('button', { class: 'icon-btn icon-btn-sm', type: 'button', 'aria-label': `Reset ${st.domain} to the config file`, title: 'Reset to the config file', onClick: () => resetSite(st, configPath, reload) }, icon('refresh', { size: 14 })) : null,
         st.editable ? h('button', { class: 'icon-btn icon-btn-sm danger', type: 'button', 'aria-label': `Delete ${st.domain}`, title: 'Delete', onClick: () => removeSite(st, reload) }, icon('trash', { size: 14 })) : null)));
+}
+
+/** upstreamLine is an app address with its health: a dot when it is
+ * checked or down, and the reason it is down. */
+function upstreamLine(addr, health) {
+  if (!health || (health.up && !health.checked)) return h('span', { class: 'mono truncate', title: addr }, addr);
+  const since = health.since ? ` since ${new Date(health.since).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : '';
+  const text = health.up ? `Answers health checks${since}` : `Down${since}: ${health.error || 'not answering'}`;
+  return h('span', { class: 'upstream-line', title: text },
+    h('span', { class: `dot ${health.up ? 'dot-ok' : 'dot-err'}`, role: 'img', 'aria-label': health.up ? 'Up' : 'Down' }),
+    h('span', { class: 'mono truncate' }, addr),
+    health.up ? null : h('span', { class: 'text-red small truncate' }, health.error || 'down'));
 }
 
 function siteOptions(st) {
@@ -115,6 +130,7 @@ function siteOptions(st) {
   if (st.max_body) opts.push(h('span', { class: 'site-opt' }, `Uploads up to ${st.max_body}`));
   if (st.timeout) opts.push(h('span', { class: 'site-opt' }, `Timeout ${st.timeout} s`));
   if (st.load_balance === 'ip_hash') opts.push(h('span', { class: 'site-opt' }, 'Sticky visitors'));
+  if (st.health_check) opts.push(h('span', { class: 'site-opt', title: `Asks each app address for ${st.health_check.path} every ${st.health_check.interval} seconds` }, 'Health checks'));
   if (st.host_header) opts.push(h('span', { class: 'site-opt' }, st.host_header === 'upstream' ? 'Host: app address' : `Host: ${st.host_header}`));
   if (st.tls_skip_verify) opts.push(h('span', { class: 'site-opt' }, 'App certificate not verified'));
   const hdrs = (st.request_headers || []).length + (st.response_headers || []).length;
@@ -190,7 +206,7 @@ function siteBody(st, overrides = {}) {
     paranoia: st.paranoia || 1, fail: st.fail || 'open', tls: st.tls || 'auto', headers: st.headers || 'basic',
     // Always sent, so changing one setting keeps the others (and their overrides).
     compress: st.compress !== false, skip_paths: st.skip_paths || [], inspect_static: !!st.inspect_static, log_requests: st.log_requests !== false,
-    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block', ...(st.bots || {}) }, password: st.password || null, host_header: st.host_header || '', tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
+    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block', ...(st.bots || {}) }, password: st.password || null, host_header: st.host_header || '', health_check: st.health_check || null, tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
     max_body: st.max_body || '', load_balance: st.load_balance || 'round_robin', request_headers: st.request_headers || [], response_headers: st.response_headers || [],
     ...overrides,
   };
@@ -287,7 +303,7 @@ export const siteHref = (domain) => `#/sites/${encodeURIComponent(domain)}`;
 const NEW_SITE = {
   domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, fail: 'open', tls: 'auto', headers: 'basic',
   compress: true, skip_paths: [], inspect_static: false, log_requests: true,
-  rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block' }, password: null, host_header: '', tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
+  rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block' }, password: null, host_header: '', health_check: null, tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
 };
 
 /**
@@ -500,6 +516,18 @@ export async function renderSiteEditor(main, ctx, arg) {
   const hostCustom = h('input', { type: 'text', value: hostMode === 'custom' ? v.host_header : '', placeholder: 'internal.example.com', spellcheck: 'false', autocomplete: 'off', disabled: locked.has('host_header'), 'aria-label': 'Custom host header' });
   const verify = switchRow(!v.tls_skip_verify, "Verify the app's HTTPS certificate", 'Turn off only for an app on your own network with a self-signed certificate.');
   verify.input.disabled = locked.has('tls_skip_verify');
+  const hcOn = switchRow(Boolean(v.health_check), 'Check that the app is up',
+    'HostWall asks each app address for a page now and then. An address that stops answering (or answers with a server error) gets no traffic until it is back. Without this, only addresses that refuse connections are skipped.');
+  hcOn.input.disabled = locked.has('health_check');
+  const hcPath = h('input', { type: 'text', value: v.health_check?.path || '/', placeholder: '/healthz', spellcheck: 'false', autocomplete: 'off', class: 'mono', disabled: locked.has('health_check'), 'aria-label': 'Health check path' });
+  const hcEvery = presetSelect([[5, 'Every 5 seconds'], [10, 'Every 10 seconds'], [30, 'Every 30 seconds'], [60, 'Every minute']], v.health_check?.interval || 10, locked.has('health_check'));
+  hcEvery.setAttribute('aria-label', 'How often');
+  const hcBody = h('div', { class: 'form-row hc-body' },
+    field('Page to ask for', hcPath, 'Any answer below 500 counts as up, so a login redirect is fine.'),
+    field('How often', hcEvery));
+  const syncHC = () => { hcBody.hidden = !hcOn.input.checked; };
+  hcOn.input.addEventListener('change', syncHC);
+  syncHC();
   const lbField = field('Load balancing', lb, lockHint('load_balance', 'How requests are shared between your app addresses. Sticky keeps each visitor on one address, for apps that keep sessions in memory.'));
   const hostField = field('Host header sent to your app', hostSel,
     lockHint('host_header', 'Most apps want the visitor\'s domain. Choose the app address for hosted services that only answer to their own name.'));
@@ -553,6 +581,7 @@ export async function renderSiteEditor(main, ctx, arg) {
         skip_paths: skipPaths.value.split('\n').map((x) => x.trim()).filter(Boolean),
         rate_limit: Number(rate.value), rate_limits: pathLimits.value(), challenge: checkAll.input.checked ? 'all' : 'off', flood_threshold: Number(flood.value), bots: { ai_crawlers: aiBots.value, seo_tools: seoBots.value, fake_bots: fakeBots.input.checked ? 'block' : 'allow' }, password: password.value(), timeout: Number(timeout.value), max_body: maxBody.value,
         load_balance: lb.value, tls_skip_verify: !verify.input.checked,
+        health_check: hcOn.input.checked ? { path: hcPath.value.trim(), interval: Number(hcEvery.value) } : null,
         host_header: hostSel.value === 'visitor' ? '' : hostSel.value === 'upstream' ? 'upstream' : hostCustom.value.trim(),
         request_headers: reqHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
         response_headers: respHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
@@ -563,6 +592,7 @@ export async function renderSiteEditor(main, ctx, arg) {
       if (body.password && !body.password.users.length) return showFormError(err, new Error('Add a user to the password, or turn it off.'));
       if (body.password && body.password.users.some((u) => !u.name)) return showFormError(err, new Error('Every password user needs a name.'));
       if (body.password && body.password.paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each password path starts with /, e.g. /admin.'));
+      if (body.health_check && !body.health_check.path.startsWith('/')) return showFormError(err, new Error('The health check page starts with /, e.g. /healthz.'));
       if (body.skip_paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each path to skip starts with /, e.g. /healthz.'));
       if (body.tls === 'custom') {
         const c = certs.value();
@@ -596,7 +626,8 @@ export async function renderSiteEditor(main, ctx, arg) {
     field('Other names (optional)', aliases, locked.has('aliases') ? 'Set in the config file.' : 'Comma separated, e.g. www.example.com')),
   section(2, 'Where your app runs', 'HostWall forwards clean requests here.',
     field('App address', upstream, locked.has('upstream') ? 'Set in the config file.' : 'Where your app listens, e.g. localhost:3000 or https://10.0.0.5. Several addresses (one per line) share the traffic.'),
-    lbField, hostField, verify.el),
+    lbField, hostField, verify.el,
+    h('div', { class: 'option-list' }, hcOn.el, hcBody)),
   section(3, 'Protection', 'Start in monitor mode, check the Attacks page for false positives, then switch to block.',
     h('fieldset', { class: 'fieldset' }, h('legend', { class: 'sr-only' }, 'Mode'),
       h('div', { class: 'choice-grid choice-grid-3' },

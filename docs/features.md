@@ -56,7 +56,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | Several sites, reverse proxy, WebSocket, HTTP/2 | ✅ | ✅ | Phase 1 |
 | Real client IP behind CDNs and proxies | ✅ | ✅ | Phase 1 (trusts CDN ranges from cloud-ip-ranges) |
 | Compression (gzip, Brotli) | ? | ✅ | Phase 1 gzip, Phase 2 Brotli |
-| Load balancing with health checks | ✅ | 💰 | Phase 2 |
+| Load balancing with health checks | ✅ | 💰 | ✅ Passive and active checks, failover |
 | HTTP/3 | ? | ✅ | Phase 2 |
 | Redirects, custom block and error pages | ? | ✅ (custom pages 💰) | Block page text now; the rest Phase 2 |
 | Caching | ? | 💰 | Phase 3 |

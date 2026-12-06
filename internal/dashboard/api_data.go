@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/hostwall/hostwall/internal/config"
+	"github.com/hostwall/hostwall/internal/proxy"
 	"github.com/hostwall/hostwall/internal/storage"
 	"github.com/hostwall/hostwall/internal/tlsmgr"
 	"github.com/hostwall/hostwall/internal/waf"
@@ -90,6 +91,14 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, _ storag
 			blockSites++
 		}
 	}
+	for _, st := range snap.Sites {
+		for _, u := range snap.Upstreams[st.Domain] {
+			if !u.Up {
+				health = "warning"
+				problems = append(problems, fmt.Sprintf("App address %s of %s is down: %s", u.Address, st.Domain, u.Error))
+			}
+		}
+	}
 	validCerts := 0
 	if certs := s.o.Backend.Certs(); certs != nil {
 		for _, c := range certs.All() {
@@ -157,6 +166,8 @@ type siteView struct {
 	FloodUntil *time.Time      `json:"flood_until,omitempty"`
 	HTTPS      bool            `json:"https"`
 	Certs      []tlsmgr.Status `json:"certs"`
+	// UpstreamHealth is the health of each app address.
+	UpstreamHealth []proxy.UpstreamStatus `json:"upstream_health"`
 	// Certificate describes your own certificate, for tls: custom.
 	Certificate *certInfo      `json:"certificate,omitempty"`
 	Stats       storage.Totals `json:"stats_24h"`
@@ -177,7 +188,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request, _ storage.U
 		v := siteView{Site: st, Editable: st.Source == config.SourceDashboard, Configurable: true, Locked: []string{},
 			HTTPS: snap.TLSSites[st.Domain], Stats: stats[st.Domain], Certs: []tlsmgr.Status{}}
 		if !v.Editable {
-			v.Locked = []string{"domain", "aliases", "upstream", "tls", "host_header", "tls_skip_verify", "timeout", "max_body", "load_balance", "request_headers", "response_headers"}
+			v.Locked = []string{"domain", "aliases", "upstream", "tls", "host_header", "tls_skip_verify", "timeout", "max_body", "load_balance", "health_check", "request_headers", "response_headers"}
 		}
 		if until, ok := snap.Floods[st.Domain]; ok && until.After(time.Now()) {
 			v.FloodUntil = &until
@@ -190,6 +201,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request, _ storage.U
 		v.Series, _ = s.o.DB.StatsSeries(r.Context(), st.Domain, time.Now().Add(-23*time.Hour), time.Hour)
 		v.Series = nonNil(v.Series)
 		v.Certificate = s.siteCertInfo(r.Context(), snap.Config, st)
+		v.UpstreamHealth = nonNil(snap.Upstreams[st.Domain])
 		if v.HTTPS && certs != nil {
 			for _, h := range st.Hosts() {
 				v.Certs = append(v.Certs, certs.Status(h))
@@ -228,13 +240,14 @@ type siteInput struct {
 	// one already saved.
 	Certificate *certInput `json:"certificate"`
 
-	HostHeader      string   `json:"host_header"`
-	TLSSkipVerify   bool     `json:"tls_skip_verify"`
-	Timeout         int      `json:"timeout"`
-	MaxBody         string   `json:"max_body"`
-	LoadBalance     string   `json:"load_balance"`
-	RequestHeaders  []string `json:"request_headers"`
-	ResponseHeaders []string `json:"response_headers"`
+	HostHeader      string              `json:"host_header"`
+	TLSSkipVerify   bool                `json:"tls_skip_verify"`
+	Timeout         int                 `json:"timeout"`
+	MaxBody         string              `json:"max_body"`
+	LoadBalance     string              `json:"load_balance"`
+	HealthCheck     *config.HealthCheck `json:"health_check"`
+	RequestHeaders  []string            `json:"request_headers"`
+	ResponseHeaders []string            `json:"response_headers"`
 }
 
 func (in siteInput) site() config.Site {
@@ -258,7 +271,7 @@ func (in siteInput) site() config.Site {
 		Fail: in.Fail, TLS: in.TLS, Headers: in.Headers, Compress: in.Compress, SkipPaths: skip,
 		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit, RateLimits: in.RateLimits, Challenge: in.Challenge, FloodThreshold: in.FloodThreshold, Bots: in.Bots, Password: in.password,
 		HostHeader: in.HostHeader, TLSSkipVerify: in.TLSSkipVerify, Timeout: in.Timeout, MaxBody: in.MaxBody,
-		LoadBalance: in.LoadBalance, RequestHeaders: in.RequestHeaders, ResponseHeaders: in.ResponseHeaders,
+		LoadBalance: in.LoadBalance, HealthCheck: in.HealthCheck, RequestHeaders: in.RequestHeaders, ResponseHeaders: in.ResponseHeaders,
 		Source: config.SourceDashboard}
 }
 

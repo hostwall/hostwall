@@ -64,12 +64,26 @@ func (s *Site) pickUpstream(clientIP string) int {
 	if n == 1 {
 		return 0
 	}
+	var i int
 	if s.Config.LoadBalance == config.LBIPHash && clientIP != "" {
 		h := fnv.New32a()
 		h.Write([]byte(clientIP))
-		return int(h.Sum32() % uint32(n))
+		i = int(h.Sum32() % uint32(n))
+	} else {
+		i = int(s.next.Add(1) % uint64(n))
 	}
-	return int(s.next.Add(1) % uint64(n))
+	if s.health == nil {
+		return i
+	}
+	// Skip addresses that are down. When all are, try the usual one:
+	// it may be back, and the visitor gets an error page either way.
+	now := time.Now()
+	for k := range n {
+		if j := (i + k) % n; s.health[j].usable(now) {
+			return j
+		}
+	}
+	return i
 }
 
 func applyHeaderRules(h http.Header, rules []config.HeaderRule) {

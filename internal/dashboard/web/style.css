@@ -1356,3 +1356,9 @@ mark.hit { background: var(--mark-bg); color: var(--mark-text); border-radius: 3
 .cert-label .label { margin: 0; }
 .cert-pem { font-size: 12px; min-height: 96px; }
 .cert-props .prop { grid-template-columns: 110px minmax(0, 1fr); }
+
+/* App address health on site cards. */
+.upstream-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.upstream-line .text-red { flex-shrink: 1; }
+.hc-body { padding-left: var(--s6); }
+@media (max-width: 640px) { .hc-body { padding-left: 0; } }

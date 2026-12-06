@@ -19,6 +19,7 @@ import (
 	"github.com/hostwall/hostwall/internal/auth"
 	"github.com/hostwall/hostwall/internal/config"
 	"github.com/hostwall/hostwall/internal/geoip"
+	"github.com/hostwall/hostwall/internal/proxy"
 	"github.com/hostwall/hostwall/internal/recorder"
 	"github.com/hostwall/hostwall/internal/storage"
 	"github.com/hostwall/hostwall/internal/tlsmgr"
@@ -43,6 +44,8 @@ type Snapshot struct {
 	UnderAttackUntil time.Time
 	// Floods are the sites in flood mode and when it ends.
 	Floods map[string]time.Time
+	// Upstreams is the health of each site's app addresses.
+	Upstreams map[string][]proxy.UpstreamStatus
 }
 
 // Backend is what the dashboard needs from the running server.

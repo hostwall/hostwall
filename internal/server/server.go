@@ -48,6 +48,7 @@ type Server struct {
 	geo       *geoip.Manager
 	asn       *geoip.Manager
 	banner    *proxy.Banner
+	health    *proxy.Health
 	certs     *tlsmgr.Manager
 	handler   *proxy.Handler
 	transport *http.Transport
@@ -110,6 +111,9 @@ func Run(ctx context.Context, o Options) error {
 	recDone := make(chan struct{})
 	go func() { s.rec.Run(recCtx); close(recDone) }()
 	defer func() { stopRec(); <-recDone }()
+
+	s.health = proxy.NewHealth(log)
+	go s.health.Run(ctx)
 
 	if cfg.Server.HTTPS != "off" {
 		s.certs = tlsmgr.New(cfg.Server.DataDir, cfg.TLS, log)
@@ -219,7 +223,7 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 		Transport: s.transport, Recorder: s.rec, Log: s.log,
 		AccessRules: access, BlockPages: pages, Lookups: s.lookups(access), Challenger: challenger,
 		UnderAttackUntil: attackUntil, OnFlood: s.floodStarted, Bots: s.botVerifier(), Banner: s.banLimits(ctx, cfg),
-		CustomCertHosts: ownHosts,
+		CustomCertHosts: ownHosts, Health: s.health,
 	})
 	if err != nil {
 		return nil, err
@@ -468,6 +472,7 @@ func (s *Server) Snapshot() dashboard.Snapshot {
 		LastReload: s.lastReload, ReloadError: s.reloadError, WAFBuild: s.wafBuild,
 		RequestLog: s.requestLog, RequestLogDays: s.requestLogDays,
 		UnderAttackUntil: s.attackUntil, Floods: proxy.Floods(time.Now()),
+		Upstreams: s.health.All(),
 	}
 }
 
