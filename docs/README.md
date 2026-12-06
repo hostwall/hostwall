@@ -7,6 +7,7 @@
 | [quickstart.md](./quickstart.md) | From a fresh VPS to a protected site in about 5 minutes |
 | [install.md](./install.md) | Install script, Docker, manual binary, building from source, Windows and macOS, ports, file locations |
 | [configuration.md](./configuration.md) | Every YAML key with its default, modes, paranoia levels, headers, trusted proxies |
+| [apps.md](./apps.md) | Rules for WordPress, WooCommerce, Magento, Drupal, Joomla, PrestaShop, OpenCart, Laravel and Nextcloud, with setup tips |
 | [cli.md](./cli.md) | Every `hostwall` command and flag |
 | [cloudflare.md](./cloudflare.md) | Running behind Cloudflare, other CDNs and reverse proxies |
 | [false-positives.md](./false-positives.md) | Monitor mode, "why was this blocked?", "Allow this" exceptions, reporting false alarms |

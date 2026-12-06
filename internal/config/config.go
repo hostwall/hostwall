@@ -383,8 +383,11 @@ type Site struct {
 	Upstream StringList `yaml:"upstream" json:"upstream"`
 	Mode     string     `yaml:"mode,omitempty" json:"mode"`
 	Paranoia int        `yaml:"paranoia,omitempty" json:"paranoia"`
-	Fail     string     `yaml:"fail,omitempty" json:"fail"` // "open" or "closed"
-	TLS      string     `yaml:"tls,omitempty" json:"tls"`   // "auto" (Let's Encrypt), "custom" (your own certificate) or "off"
+	// App is the application the site runs ("wordpress", "magento", ...),
+	// which turns on rules made for it; "" is any other app.
+	App  string `yaml:"app,omitempty" json:"app"`
+	Fail string `yaml:"fail,omitempty" json:"fail"` // "open" or "closed"
+	TLS  string `yaml:"tls,omitempty" json:"tls"`   // "auto" (Let's Encrypt), "custom" (your own certificate) or "off"
 	// CertFile and KeyFile are your own certificate (PEM, with any
 	// intermediates) and its private key, for tls: custom. Without them, a
 	// certificate uploaded in the dashboard is used.
@@ -720,6 +723,7 @@ func (c *Config) Normalize(s *Site) {
 	s.HostHeader = strings.TrimSpace(s.HostHeader)
 	s.MaxBody = strings.TrimSpace(s.MaxBody)
 	s.LoadBalance = lower(s.LoadBalance)
+	s.App = lower(s.App)
 	s.RateLimits = cleanRateLimits(s.RateLimits)
 	s.Bots.normalize()
 	if s.Password != nil {
@@ -1083,6 +1087,9 @@ func validateProxyFields(s *Site) error {
 		if hc.Interval < 2 || hc.Interval > 3600 {
 			return fmt.Errorf("health_check.interval must be 2 to 3600 seconds, not %d", hc.Interval)
 		}
+	}
+	if err := validateApp(s.App); err != nil {
+		return err
 	}
 	if s.RateLimit != 0 && (s.RateLimit < 10 || s.RateLimit > 1000000) {
 		return fmt.Errorf("rate_limit must be 0 (off) or 10 to 1000000 requests a minute, not %d", s.RateLimit)

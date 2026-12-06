@@ -79,7 +79,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 - [ ] DNS challenge and wildcard certificates; custom certificates *Your own certificates (files or dashboard upload) are done.*
 - [ ] CORS settings; custom block and error pages; redirects; Brotli *All done except Brotli.*
 - [ ] Users and roles; audit log of admin actions *Audit log is done.*
-- [ ] Visual rule builder; rule packs: WordPress, Magento, Laravel, Next.js, API
+- [ ] Visual rule builder; rule packs: WordPress, Magento, Laravel, Next.js, API *App rules for WordPress/WooCommerce, Magento, Drupal, Joomla, PrestaShop, OpenCart, Laravel and Nextcloud are done.*
 - [ ] Bots page and access-control pages in the dashboard *Access rules page is done.*
 - [ ] Package repos: apt, yum, Homebrew, winget, Scoop
 - [ ] GitHub Sponsors and Open Collective live

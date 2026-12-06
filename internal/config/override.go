@@ -12,6 +12,7 @@ import (
 type SiteOverride struct {
 	Mode           *string          `json:"mode,omitempty"`
 	Paranoia       *int             `json:"paranoia,omitempty"`
+	App            *string          `json:"app,omitempty"`
 	Fail           *string          `json:"fail,omitempty"`
 	Headers        *string          `json:"headers,omitempty"`
 	Compress       *bool            `json:"compress,omitempty"`
@@ -43,6 +44,10 @@ func (o SiteOverride) Apply(s *Site) {
 	if o.Paranoia != nil {
 		s.Paranoia = *o.Paranoia
 		mark("paranoia")
+	}
+	if o.App != nil {
+		s.App = lower(*o.App)
+		mark("app")
 	}
 	if o.Fail != nil {
 		s.Fail = lower(*o.Fail)
@@ -113,6 +118,9 @@ func DiffOverride(base, want Site) SiteOverride {
 	if want.Paranoia != 0 && want.Paranoia != base.Paranoia {
 		p := want.Paranoia
 		o.Paranoia = &p
+	}
+	if a := lower(want.App); a != base.App {
+		o.App = &a
 	}
 	if f := lower(want.Fail); f != "" && f != base.Fail {
 		o.Fail = &f

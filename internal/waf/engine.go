@@ -195,6 +195,8 @@ func contributing(id int) bool {
 		return true
 	case id >= 911000 && id < 949000:
 		return true
+	case id >= 10200000 && id < 10210000: // app rules (apps.go)
+		return true
 	}
 	return false
 }

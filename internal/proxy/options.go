@@ -144,7 +144,7 @@ type pathLimit struct {
 // paths before shorter ones, and rules for some methods before rules for all.
 func pathLimitsFor(s config.Site) []pathLimit {
 	var out []pathLimit
-	for _, r := range s.RateLimits {
+	for _, r := range s.EffectiveRateLimits() {
 		key := s.Domain + "|" + r.Path + "|" + strings.Join(r.Methods, ",")
 		out = append(out, pathLimit{rule: r, l: sharedLimiter(key, r.Requests, r.WindowSeconds())})
 	}

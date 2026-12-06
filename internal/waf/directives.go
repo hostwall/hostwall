@@ -21,6 +21,8 @@ const generatedRuleBase = 10_000_000
 type SiteRules struct {
 	Domain   string
 	Paranoia int
+	// App turns on the rules for an application (see apps.go); "" is none.
+	App string
 }
 
 var (
@@ -68,13 +70,21 @@ Include @crs-setup.conf.example
 	b.WriteString(compatRules)
 
 	id := generatedRuleBase
-	b.WriteString("\n# Per-site paranoia levels\n")
+	b.WriteString("\n# Per-site paranoia levels and apps\n")
 	for _, s := range sites {
 		if !config.ValidHost(s.Domain) {
 			return "", fmt.Errorf("invalid site %q", s.Domain)
 		}
 		if s.Paranoia < 1 || s.Paranoia > 4 {
 			return "", fmt.Errorf("site %q: invalid paranoia %d", s.Domain, s.Paranoia)
+		}
+		if s.App != "" {
+			if _, ok := config.AppByID(s.App); !ok {
+				return "", fmt.Errorf("site %q: unknown app %q", s.Domain, s.App)
+			}
+			id++
+			fmt.Fprintf(&b, "SecRule REQUEST_HEADERS:%s \"@streq %s\" \"id:%d,phase:1,pass,nolog,t:none,setvar:%s=%s\"\n",
+				SiteHeader, s.Domain, id, appVar, s.App)
 		}
 		if s.Paranoia == 1 {
 			continue
@@ -105,6 +115,7 @@ Include @crs-setup.conf.example
 		fmt.Fprintf(&b, "  SecRule REQUEST_FILENAME \"@streq %s\" \"t:none,%s\"\n", e.Path, ctl)
 	}
 
+	b.WriteString(appRules)
 	b.WriteString("\nInclude @owasp_crs/*.conf\n")
 	return b.String(), nil
 }

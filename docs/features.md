@@ -16,7 +16,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | CVE virtual patches | ? | via CRS | ✅ | ✅ | Phase 3, open feed |
 | Monitor-only / learning mode | ? | ✅ | ✅ | ✅ | Phase 1, default for new sites |
 | Custom rules | ✅ | ✅ | ✅ | ✅ | Phase 1 rules, Phase 2 visual builder |
-| Rule packs per application | ? | ➖ | ➖ | ✅ collections | Phase 2: WordPress, Magento, Laravel, Next.js, API |
+| Rule packs per application | ? | ➖ | ➖ | ✅ collections | ✅ WordPress/WooCommerce, Magento, Drupal, Joomla, PrestaShop, OpenCart, Laravel, Nextcloud, auto-detected; Next.js and API packs Phase 2 |
 
 ## 2. Bots, floods and access control
 

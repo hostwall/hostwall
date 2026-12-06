@@ -184,7 +184,7 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	}
 	rules := make([]waf.SiteRules, 0, len(sites))
 	for _, st := range sites {
-		rules = append(rules, waf.SiteRules{Domain: st.Domain, Paranoia: st.Paranoia})
+		rules = append(rules, waf.SiteRules{Domain: st.Domain, Paranoia: st.Paranoia, App: st.App})
 	}
 	engine, err := waf.New(rules, exceptions, int64(cfg.Server.BodyInspect))
 	if err != nil {

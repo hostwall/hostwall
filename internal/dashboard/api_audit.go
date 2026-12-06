@@ -52,6 +52,7 @@ func siteChanges(a, b config.Site) string {
 		out = append(out, "password changed")
 	}
 	add("paranoia", strconv.Itoa(a.Paranoia), strconv.Itoa(b.Paranoia))
+	add("application rules", appName(a.App), appName(b.App))
 	add("if inspection fails", a.Fail, b.Fail)
 	add("HTTPS", a.TLS, b.TLS)
 	add("headers", a.Headers, b.Headers)
@@ -174,4 +175,11 @@ func exceptionText(x storage.Exception) string {
 		t += " (" + x.Target + ")"
 	}
 	return t
+}
+
+func appName(id string) string {
+	if a, ok := config.AppByID(id); ok {
+		return a.Name
+	}
+	return id
 }

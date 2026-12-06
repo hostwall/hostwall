@@ -33,6 +33,8 @@ var categories = []category{
 	{"Multipart attack", "The request's file-upload format is malformed in a way used to slip past security checks.", 922000, 922999, 12},
 	{"Protocol violation", "The request breaks HTTP rules in a way that real browsers don't, which is common in attacks and broken bots.", 920000, 920999, 13},
 	{"Method not allowed", "The request uses an HTTP method that isn't allowed.", 911000, 911999, 14},
+	{"Sensitive file access", "The request asked for a file that should never be served: a settings file with passwords, a log, a backup, an install folder, or a script in an upload folder.", 10200000, 10208999, 0},
+	{"User enumeration", "The request tried to list the site's user names, which attackers use to guess passwords.", 10209000, 10209999, 0},
 	{"Malformed request body", "The request body could not be parsed (invalid JSON, XML or form data).", 200002, 200003, 15},
 }
 

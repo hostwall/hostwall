@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -210,7 +211,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request, _ storage.U
 		}
 		out = append(out, v)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sites": out, "config_path": snap.Config.Path})
+	writeJSON(w, http.StatusOK, map[string]any{"sites": out, "config_path": snap.Config.Path, "apps": config.Apps})
 }
 
 type siteInput struct {
@@ -219,9 +220,11 @@ type siteInput struct {
 	Upstream []string `json:"upstream"`
 	Mode     string   `json:"mode"`
 	Paranoia int      `json:"paranoia"`
-	Fail     string   `json:"fail"`
-	TLS      string   `json:"tls"`
-	Headers  string   `json:"headers"`
+	// App is the application the site runs; nil keeps the current one.
+	App     *string `json:"app"`
+	Fail    string  `json:"fail"`
+	TLS     string  `json:"tls"`
+	Headers string  `json:"headers"`
 
 	Compress       *bool                  `json:"compress"`
 	SkipPaths      []string               `json:"skip_paths"`
@@ -275,7 +278,14 @@ func (in siteInput) site() config.Site {
 		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit, RateLimits: in.RateLimits, Challenge: in.Challenge, FloodThreshold: in.FloodThreshold, Bots: in.Bots, Password: in.password,
 		HostHeader: in.HostHeader, TLSSkipVerify: in.TLSSkipVerify, Timeout: in.Timeout, MaxBody: in.MaxBody,
 		LoadBalance: in.LoadBalance, HealthCheck: in.HealthCheck, Redirects: in.Redirects, CORS: in.CORS, RequestHeaders: in.RequestHeaders, ResponseHeaders: in.ResponseHeaders,
-		Source: config.SourceDashboard}
+		App: in.appOr(""), Source: config.SourceDashboard}
+}
+
+func (in siteInput) appOr(current string) string {
+	if in.App == nil {
+		return current
+	}
+	return strings.ToLower(strings.TrimSpace(*in.App))
 }
 
 // saveSite validates a site against all others, stores it and reloads.
@@ -380,10 +390,12 @@ func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request, u stor
 		s.saveOverride(w, r, u, domain, in)
 		return
 	}
-	if !s.applyCert(w, r, u, in.site(), in.Certificate) {
+	site := in.site()
+	site.App = in.appOr(existing.App)
+	if !s.applyCert(w, r, u, site, in.Certificate) {
 		return
 	}
-	s.saveSite(w, r, u, in.site(), domain)
+	s.saveSite(w, r, u, site, domain)
 }
 
 // fileSite returns a config-file site as the file defines it, before any
@@ -407,6 +419,9 @@ func (s *Server) saveOverride(w http.ResponseWriter, r *http.Request, u storage.
 		return
 	}
 	want := in.site()
+	if cur, ok := s.findSite(domain); ok {
+		want.App = in.appOr(cur.App)
+	}
 	snap := s.o.Backend.Snapshot()
 	probe := want
 	probe.Aliases, probe.Upstream, probe.TLS = base.Aliases, base.Upstream, base.TLS
@@ -497,7 +512,7 @@ func (s *Server) handleSiteCheck(w http.ResponseWriter, r *http.Request, _ stora
 		out["dns"] = checkDNS(ctx, d)
 	}
 	if in.Upstream != "" {
-		out["upstream"] = checkUpstream(ctx, in.Upstream)
+		out["upstream"] = checkUpstream(ctx, in.Upstream, strings.TrimSpace(strings.ToLower(in.Domain)))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -507,6 +522,9 @@ type check struct {
 	Warning   bool     `json:"warning"`
 	Message   string   `json:"message"`
 	Addresses []string `json:"addresses,omitempty"`
+	// App and AppName are the application recognised at the address.
+	App     string `json:"app,omitempty"`
+	AppName string `json:"app_name,omitempty"`
 }
 
 func checkDNS(ctx context.Context, domain string) check {
@@ -537,7 +555,9 @@ func checkDNS(ctx context.Context, domain string) check {
 		Message: "The domain points to " + strings.Join(addrs, ", ") + ". That's fine if this server is behind NAT, a load balancer or a CDN; otherwise update the DNS record."}
 }
 
-func checkUpstream(ctx context.Context, raw string) check {
+// checkUpstream asks the app for its home page, as a visitor to domain
+// would, and tries to recognise the app.
+func checkUpstream(ctx context.Context, raw, domain string) check {
 	u, err := config.ParseUpstream(strings.TrimSpace(raw))
 	if err != nil {
 		return check{Message: err.Error()}
@@ -545,12 +565,21 @@ func checkUpstream(ctx context.Context, raw string) check {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	req.Header.Set("User-Agent", "hostwall-check")
+	if config.ValidHost(domain) {
+		req.Host = domain
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return check{Message: "Can't reach " + u.Host + ": " + shortErr(err) + ". Check that the app is running and the address is right."}
 	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
 	resp.Body.Close()
-	return check{OK: true, Message: fmt.Sprintf("Your app answered (HTTP %d).", resp.StatusCode)}
+	c := check{OK: true, Message: fmt.Sprintf("Your app answered (HTTP %d).", resp.StatusCode)}
+	if app, ok := config.AppByID(detectApp(resp.Header, body)); ok {
+		c.App, c.AppName = app.ID, app.Name
+		c.Message = fmt.Sprintf("Your app answered (HTTP %d). It looks like %s.", resp.StatusCode, app.Name)
+	}
+	return c
 }
 
 func shortErr(err error) string {

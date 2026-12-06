@@ -48,7 +48,7 @@ func setupWith(t *testing.T, opts func(*TableOptions), sites ...config.Site) *fi
 	for i := range sites {
 		sites[i].Upstream = config.StringList{upstream.URL}
 		cfg.Normalize(&sites[i])
-		rules = append(rules, waf.SiteRules{Domain: sites[i].Domain, Paranoia: sites[i].Paranoia})
+		rules = append(rules, waf.SiteRules{Domain: sites[i].Domain, Paranoia: sites[i].Paranoia, App: sites[i].App})
 	}
 	engine, err := waf.New(rules, nil, 1<<20)
 	if err != nil {

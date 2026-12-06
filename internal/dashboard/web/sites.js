@@ -24,6 +24,7 @@ export async function renderSites(main, ctx, params) {
       const data = await api('/api/sites');
       if (!ctx.alive) return;
       configPath = data.config_path || 'the config file';
+      rememberApps(data);
       const sites = data.sites || [];
       if (!sites.length) {
         list.className = 'stack';
@@ -83,7 +84,7 @@ function siteCard(st, configPath, reload) {
         h('dd', null, ups.map((u, i) => upstreamLine(u, (st.upstream_health || [])[i])))),
       h('div', null, h('dt', null, icon('lock', { size: 14 }), 'HTTPS'), h('dd', null, httpsState(st))),
       h('div', null, h('dt', null, icon('settings', { size: 14 }), 'Rules'),
-        h('dd', null, `Paranoia ${st.paranoia || 1} · headers ${st.headers || 'basic'} · fail ${st.fail || 'open'}`)),
+        h('dd', null, `${st.app ? `${appName(st.app)} rules · ` : ''}Paranoia ${st.paranoia || 1} · headers ${st.headers || 'basic'} · fail ${st.fail || 'open'}`)),
       siteOptions(st)),
     h('div', { class: 'site-foot' },
       attacks ? h('a', { class: 'link small', href: `#/attacks?site=${encodeURIComponent(st.domain)}` }, `${num(attacks)} attacks in 24h`, icon('arrowRight', { size: 12 }))
@@ -205,7 +206,7 @@ export function certLine(c) {
 function siteBody(st, overrides = {}) {
   return {
     domain: st.domain, aliases: st.aliases || [], upstream: st.upstream || [], mode: st.mode,
-    paranoia: st.paranoia || 1, fail: st.fail || 'open', tls: st.tls || 'auto', headers: st.headers || 'basic',
+    paranoia: st.paranoia || 1, app: st.app || '', fail: st.fail || 'open', tls: st.tls || 'auto', headers: st.headers || 'basic',
     // Always sent, so changing one setting keeps the others (and their overrides).
     compress: st.compress !== false, skip_paths: st.skip_paths || [], inspect_static: !!st.inspect_static, log_requests: st.log_requests !== false,
     rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block', ...(st.bots || {}) }, password: st.password || null, host_header: st.host_header || '', health_check: st.health_check || null, redirects: st.redirects || [], cors: st.cors || null, tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
@@ -247,7 +248,8 @@ function checkRow(label, ic) {
 }
 
 /** checkPanel renders a "Check" button that tests DNS and the app address. */
-export function checkPanel(getDomain, getUpstream) {
+/** onApp(id, name) is called when the check recognises the app. */
+export function checkPanel(getDomain, getUpstream, onApp) {
   const dns = checkRow('DNS', 'globe');
   const app = checkRow('App', 'server');
   const btn = h('button', {
@@ -262,7 +264,10 @@ export function checkPanel(getDomain, getUpstream) {
         const r = await api('/api/sites/check', { method: 'POST', body: { domain, upstream } });
         const kind = (c) => (c.ok && !c.warning ? 'ok' : c.ok || c.warning ? 'warn' : 'err');
         if (r.dns) dns.set(kind(r.dns), r.dns.message || '');
-        if (r.upstream) app.set(kind(r.upstream), r.upstream.message || '');
+        if (r.upstream) {
+          const extra = r.upstream.app && onApp ? onApp(r.upstream.app, r.upstream.app_name) : '';
+          app.set(kind(r.upstream), [r.upstream.message, extra].filter(Boolean).join(' '));
+        }
       } catch (err) {
         dns.set('err', err.message);
         app.set('idle', '');
@@ -280,6 +285,48 @@ export function checkPanel(getDomain, getUpstream) {
 }
 
 // ---------- add / edit form ----------
+
+// ---------- apps ----------
+
+/** Names of the apps HostWall has rules for, filled from /api/sites. */
+let APPS = [];
+const rememberApps = (data) => { if (Array.isArray(data?.apps)) APPS = data.apps; };
+const appName = (id) => APPS.find((a) => a.id === id)?.name || id;
+
+const APP_INFO = {
+  wordpress: 'Blocks wp-config.php, PHP files in uploads, logs, backups and user-name lookups by visitors who aren\u2019t signed in. Signed-in editors can save HTML in posts, widgets and the Customizer.',
+  magento: 'Blocks app/etc, var, vendor, setup and other folders that should never be public, and scripts in media. Admins can save HTML and Page Builder content in products, categories, CMS pages and blocks.',
+  drupal: 'Blocks settings.php, private files, scripts in files, and source and version files. Signed-in editors can save HTML in body and text fields.',
+  joomla: 'Blocks configuration.php, the install, log and tmp folders, and scripts in images. Administrators can save HTML in articles and custom modules.',
+  prestashop: 'Blocks parameters.php, the var, install and log folders, and scripts in img and upload. Admins can save HTML in products, categories and CMS pages.',
+  opencart: 'Blocks config.php, the system, storage and install folders, and scripts in image. Admins can save HTML in product, category and information descriptions.',
+  laravel: 'Blocks .env files, Ignition, Debugbar, logs, vendor and other files that should never be public.',
+  nextcloud: 'Blocks the data, config and code folders that Nextcloud\u2019s own server setup keeps private.',
+};
+
+function loginText(app) {
+  const logins = app?.logins || [];
+  if (!logins.length) return '';
+  const list = logins.map((l) => `${l.path} (${l.requests} a ${l.per})`).join(', ');
+  return ` Login and sign-up forms are limited per address: ${list}, unless you set your own limit for the path below.`;
+}
+
+/** appPicker is the "What runs there" select with a line on what it turns on. */
+function appPicker(value) {
+  const sel = h('select', { name: 'app', class: 'select', id: 'site-app' },
+    h('option', { value: '' }, 'Something else (general protection only)'),
+    APPS.map((a) => h('option', { value: a.id, selected: a.id === value }, a.name)));
+  const hint = h('div', { class: 'hint' });
+  const sync = () => {
+    const app = APPS.find((a) => a.id === sel.value);
+    hint.textContent = app ? (APP_INFO[app.id] || '') + loginText(app) : 'Pick your app to turn on rules made for it. HostWall\u2019s general rules protect every site either way.';
+  };
+  sel.addEventListener('change', sync);
+  sync();
+  return { sel, hint, sync };
+}
+
+// ---------- form ----------
 
 const PARANOIA = {
   1: 'Level 1: few false positives. Recommended for most sites.',
@@ -303,7 +350,7 @@ function switchRow(checked, title, text) {
 export const siteHref = (domain) => `#/sites/${encodeURIComponent(domain)}`;
 
 const NEW_SITE = {
-  domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, fail: 'open', tls: 'auto', headers: 'basic',
+  domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, app: '', fail: 'open', tls: 'auto', headers: 'basic',
   compress: true, skip_paths: [], inspect_static: false, log_requests: true,
   rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block' }, password: null, host_header: '', health_check: null, redirects: [], cors: null, tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
 };
@@ -513,6 +560,7 @@ export async function renderSiteEditor(main, ctx, arg) {
   }
   if (!ctx.alive) return;
   const configPath = data.config_path || 'the config file';
+  rememberApps(data);
   const st = adding ? null : (data.sites || []).find((x) => x.domain === arg);
   if (!adding && !st) {
     clear(main, crumbs(arg), h('div', { class: 'card' }, empty({ icon: 'globe', title: 'Site not found' },
@@ -611,7 +659,15 @@ export async function renderSiteEditor(main, ctx, arg) {
   const cors = corsEditor(v.cors, locked.has('cors'));
   const respHeaders = h('textarea', { rows: '3', placeholder: 'Cache-Control: no-store\n-X-Powered-By', spellcheck: 'false', class: 'mono', disabled: locked.has('response_headers') });
   respHeaders.value = v.response_headers.join('\n');
-  const check = checkPanel(() => (editing ? v.domain : domain.value.trim()), () => splitList(upstream.value)[0] || '');
+  const picker = appPicker(v.app);
+  const check = checkPanel(() => (editing ? v.domain : domain.value.trim()), () => splitList(upstream.value)[0] || '', (id, name) => {
+    if (picker.sel.value === id) return '';
+    if (picker.sel.value) return `If that\u2019s right, choose ${name} under What runs there.`;
+    picker.sel.value = id;
+    picker.sync();
+    dirty = true;
+    return 'Its rules are now selected below.';
+  });
   const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, icon(editing ? 'check' : 'shield', { size: 16 }), editing ? 'Save changes' : 'Protect site');
   const section = (n, title, sub, ...kids) => h('section', { class: 'card card-pad editor-section', 'aria-labelledby': `sec-${n}` },
     h('div', { class: 'editor-section-head' }, h('span', { class: 'form-step-num' }, String(n)),
@@ -630,7 +686,7 @@ export async function renderSiteEditor(main, ctx, arg) {
         aliases: splitList(aliases.value),
         upstream: splitList(upstream.value),
         mode: form.querySelector(`input[name="${modeName}"]:checked`)?.value || v.mode,
-        paranoia: Number(paranoia.value), fail: fail.value, tls: tls.value, headers: headers.value,
+        paranoia: Number(paranoia.value), app: picker.sel.value, fail: fail.value, tls: tls.value, headers: headers.value,
         compress: compress.input.checked, inspect_static: inspectStatic.input.checked, log_requests: logReq.input.checked,
         skip_paths: skipPaths.value.split('\n').map((x) => x.trim()).filter(Boolean),
         rate_limit: Number(rate.value), rate_limits: pathLimits.value(), challenge: checkAll.input.checked ? 'all' : 'off', flood_threshold: Number(flood.value), bots: { ai_crawlers: aiBots.value, seo_tools: seoBots.value, fake_bots: fakeBots.input.checked ? 'block' : 'allow' }, password: password.value(), timeout: Number(timeout.value), max_body: maxBody.value,
@@ -686,6 +742,7 @@ export async function renderSiteEditor(main, ctx, arg) {
     field('Other names (optional)', aliases, locked.has('aliases') ? 'Set in the config file.' : 'Comma separated, e.g. www.example.com')),
   section(2, 'Where your app runs', 'HostWall forwards clean requests here.',
     field('App address', upstream, locked.has('upstream') ? 'Set in the config file.' : 'Where your app listens, e.g. localhost:3000 or https://10.0.0.5. Several addresses (one per line) share the traffic.'),
+    h('div', { class: 'field' }, h('label', { for: 'site-app' }, 'What runs there'), picker.sel, picker.hint),
     lbField, hostField, verify.el,
     h('div', { class: 'option-list' }, hcOn.el, hcBody)),
   section(3, 'Protection', 'Start in monitor mode, check the Attacks page for false positives, then switch to block.',

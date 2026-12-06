@@ -309,6 +309,7 @@ sites:
 | `upstream` | upstream, or a list | required | Where your app listens: `localhost:3000`, `http://10.0.0.5:8080` or `https://app.internal`. With several upstreams, requests are shared between them (see `load_balance`), and one that stops answering is skipped (see [Health checks and failover](#health-checks-and-failover)). |
 | `mode` | `monitor`, `block`, `off` | `defaults.mode` | See [Modes](#modes). |
 | `paranoia` | `1` to `4` | `defaults.paranoia` | See [Paranoia levels](#paranoia-levels). |
+| `app` | `wordpress`, `magento`, `drupal`, `joomla`, `prestashop`, `opencart`, `laravel`, `nextcloud` | none | Rules made for the app the site runs: blocks for its sensitive files, exceptions for its admin editors and login rate limits. See [Protecting WordPress, Magento and other apps](./apps.md). |
 | `fail` | `open`, `closed` | `defaults.fail` | See [Fail open or closed](#fail-open-or-closed). |
 | `tls` | `auto`, `custom`, `off` | `auto` | `auto`: get a certificate from Let's Encrypt and redirect HTTP to HTTPS. `custom`: use your own certificate (from `cert` and `key`, or uploaded in the dashboard) and redirect the names it covers. `off`: plain HTTP only, for example behind another proxy that handles TLS. |
 | `cert`, `key` | paths | none | Your own certificate (PEM, with intermediates) and its private key, for `tls: custom`; setting them implies it. Relative to the config file. Read at startup and on reload. See [Using your own certificate](./https.md#using-your-own-certificate). |

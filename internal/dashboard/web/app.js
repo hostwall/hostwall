@@ -619,7 +619,12 @@ function setupFirstSite() {
   const err = formError();
   const domain = h('input', { type: 'text', required: true, placeholder: 'shop.example.com', autocomplete: 'off', spellcheck: 'false' });
   const upstream = h('input', { type: 'text', required: true, placeholder: 'localhost:3000', autocomplete: 'off', spellcheck: 'false', class: 'mono' });
-  const check = checkPanel(() => domain.value.trim(), () => upstream.value.trim());
+  let detected = '';
+  const check = checkPanel(() => domain.value.trim(), () => upstream.value.trim(), (id, name) => {
+    detected = id;
+    return 'Its rules will be turned on.';
+  });
+  upstream.addEventListener('input', () => { detected = ''; });
   const modeName = 'setup-mode';
   const radio = (value, title, text, ic, checked) => h('label', { class: 'choice-card' },
     h('input', { type: 'radio', name: modeName, value, checked }),
@@ -640,7 +645,7 @@ function setupFirstSite() {
             method: 'POST',
             body: {
               domain: domain.value.trim(), aliases: [], upstream: [upstream.value.trim()], mode,
-              paranoia: 1, fail: 'open', tls: tls.checked ? 'auto' : 'off', headers: 'basic',
+              paranoia: 1, app: detected, fail: 'open', tls: tls.checked ? 'auto' : 'off', headers: 'basic',
             },
           });
           toast(`${domain.value.trim()} is now protected`, 'success');
