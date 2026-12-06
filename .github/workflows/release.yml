@@ -29,7 +29,7 @@ jobs:
           HOSTWALL_SIGNING_KEY: ${{ secrets.HOSTWALL_SIGNING_KEY }}
       - name: Check the signature
         run: go run ./tools/release-sign verify "$(grep -o '"[A-Za-z0-9+/=]\{44\}"' internal/update/key.go | tr -d '"')" dist/checksums.txt
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: "dist/*.tar.gz, dist/*.zip, dist/checksums.txt"
 
