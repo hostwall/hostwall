@@ -1,0 +1,17 @@
+# Local test setup: no admin rights, no domain, no certificates needed.
+#   1. node examples/local/app.js                         (a tiny test app on port 3000)
+#   2. hostwall run --config examples/local/hostwall.yaml  (prints a setup code)
+#   3. Dashboard: http://127.0.0.1:9443   Protected site: http://localhost:8080
+server:
+  http: "127.0.0.1:8080"
+  https: "off"
+  dashboard: "127.0.0.1:9443"
+  dashboard_tls: false
+  metrics: "127.0.0.1:9180"
+  data_dir: ./tmp-data
+
+sites:
+  - domain: localhost
+    upstream: localhost:3000
+    mode: block
+    tls: off

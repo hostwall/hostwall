@@ -1,0 +1,27 @@
+name: ✨ Feature request
+description: Suggest a feature or improvement
+labels: [enhancement, triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like hostwall to do?
+    validations:
+      required: true
+  - type: textarea
+    id: others
+    attributes:
+      label: How do other tools handle it?
+      description: SafeLine, BunkerWeb, Cloudflare, CrowdSec, etc. Links welcome.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd like to help build this

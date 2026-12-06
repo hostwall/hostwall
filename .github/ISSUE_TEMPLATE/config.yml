@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔒 Security vulnerability
+    url: https://github.com/hostwall/hostwall/security/advisories/new
+    about: Please report security issues privately, never in a public issue.
+  - name: ❓ Question or help with setup
+    url: https://github.com/hostwall/hostwall/discussions/categories/q-a
+    about: Ask in GitHub Discussions (Q&A). Check docs/troubleshooting.md first.
+  - name: 💡 Idea
+    url: https://github.com/hostwall/hostwall/discussions/categories/ideas
+    about: Share and discuss ideas before they become feature requests.

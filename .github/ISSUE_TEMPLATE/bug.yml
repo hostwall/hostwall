@@ -1,0 +1,40 @@
+name: 🐛 Bug report
+description: Something doesn't work as documented
+labels: [bug, triage]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. hostwall site add example.com --upstream localhost:3000
+        2. curl -i https://example.com/...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: hostwall version
+      description: Output of `hostwall version`
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Install method
+      options: [Install script, Docker, Release binary, Built from source]
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant config and logs
+      description: Remove secrets, tokens and private domains first.
+      render: yaml

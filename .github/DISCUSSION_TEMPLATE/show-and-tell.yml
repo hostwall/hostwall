@@ -1,0 +1,22 @@
+title: "[Show and tell] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Show us how you run hostwall: your setup, a guide you wrote, a dashboard screenshot, a benchmark. Real-world setups help other users and shape the roadmap.
+        Please blur or remove IP addresses, domains and anything private from screenshots.
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you build or set up?
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Hardware or VPS size, OS, install method, apps behind hostwall, CDN, number of sites, traffic, memory use.
+  - type: textarea
+    id: lessons
+    attributes:
+      label: What worked well, and what didn't?

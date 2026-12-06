@@ -1,0 +1,12 @@
+HostWall
+Copyright the HostWall authors. Licensed under the Apache License, Version 2.0.
+
+This product can download and use data from third parties:
+
+- IP to country data: DB-IP Lite (https://db-ip.com), licensed under the
+  Creative Commons Attribution 4.0 International License
+  (https://creativecommons.org/licenses/by/4.0/). Downloaded at run time when
+  server.geoip is "auto"; not included in the HostWall binary.
+
+- World map shapes in the dashboard: Natural Earth (https://www.naturalearthdata.com),
+  public domain. Simplified and projected for the dashboard.
