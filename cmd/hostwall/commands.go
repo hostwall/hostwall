@@ -213,7 +213,7 @@ func allSites(ctx context.Context, cfg *config.Config, db *storage.DB) ([]config
 
 const siteUsage = `Usage:
   hostwall site list
-  hostwall site add <domain> --upstream <address> [--alias a.com,b.com] [--mode monitor|block|off] [--paranoia 1-4] [--tls auto|off]
+  hostwall site add <domain> --upstream <address> [--alias a.com,b.com] [--app wordpress|magento|...] [--mode monitor|block|off] [--paranoia 1-4] [--tls auto|off]
   hostwall site mode <domain> monitor|block|off
   hostwall site remove <domain>
 `
@@ -231,6 +231,7 @@ func cmdSite(args []string, stdout io.Writer) error {
 	mode := fs.String("mode", "", "monitor, block or off (default: defaults.mode)")
 	paranoia := fs.Int("paranoia", 0, "OWASP CRS paranoia level 1-4")
 	tlsMode := fs.String("tls", "", "auto or off")
+	app := fs.String("app", "", "app rules: wordpress, magento, drupal, joomla, prestashop, opencart, laravel or nextcloud")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -296,7 +297,7 @@ func cmdSite(args []string, stdout io.Writer) error {
 			return fmt.Errorf("site %s already exists", pos[0])
 		}
 		s := config.Site{Domain: pos[0], Upstream: splitList(*upstream), Aliases: splitList(*alias),
-			Mode: *mode, Paranoia: *paranoia, TLS: *tlsMode}
+			Mode: *mode, Paranoia: *paranoia, TLS: *tlsMode, App: strings.ToLower(*app)}
 		if err := save(s, ""); err != nil {
 			return err
 		}
@@ -665,7 +666,7 @@ func cmdAdmin(args []string, stdout io.Writer) error {
 	if !*yes {
 		fmt.Fprint(stdout, "This resets the admin password, turns 2FA off and signs everyone out. Type 'reset' to continue: ")
 		var answer string
-		fmt.Fscanln(os.Stdin, &answer)
+		_, _ = fmt.Fscanln(os.Stdin, &answer) // no answer means "cancelled"
 		if answer != "reset" {
 			return errors.New("cancelled")
 		}

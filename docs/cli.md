@@ -156,7 +156,7 @@ Manage sites stored in the database (dashboard sites). Sites in the config file 
 
 ```
 hostwall site list
-hostwall site add <domain> --upstream <address> [--alias a.com,b.com] [--mode monitor|block|off] [--paranoia 1-4] [--tls auto|off]
+hostwall site add <domain> --upstream <address> [--alias a.com,b.com] [--app wordpress|magento|...] [--mode monitor|block|off] [--paranoia 1-4] [--tls auto|off]
 hostwall site mode <domain> monitor|block|off
 hostwall site remove <domain>
 ```
@@ -182,6 +182,7 @@ A config-file site with settings changed in the dashboard or with `site mode` sh
 | --- | --- | --- |
 | `--upstream` | required | Your app's address. Comma-separate several for round-robin. |
 | `--alias` | none | Extra hostnames, comma-separated |
+| `--app` | none | App rules: `wordpress`, `magento`, `drupal`, `joomla`, `prestashop`, `opencart`, `laravel` or `nextcloud`. See [Protecting your app](./apps.md). |
 | `--mode` | `defaults.mode` (`monitor`) | `monitor`, `block` or `off` |
 | `--paranoia` | `defaults.paranoia` (`1`) | `1` to `4` |
 | `--tls` | `auto` | `auto` or `off` |

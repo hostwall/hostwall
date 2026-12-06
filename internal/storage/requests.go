@@ -51,7 +51,7 @@ func (d *DB) InsertRequests(ctx context.Context, rs []RequestLog) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO requests(ts, request_id, site, client_ip, method, host, uri, status,
 		bytes, duration_us, waf_us, action, inspected, user_agent, referer, country) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
@@ -178,11 +178,10 @@ func (d *DB) PruneRequests(ctx context.Context, days int) error {
 		days = 1
 	}
 	cutoff := time.Now().AddDate(0, 0, -days).UnixMilli()
-	if _, err := d.sql.ExecContext(ctx, `DELETE FROM requests WHERE ts < ?`, cutoff); err != nil {
+	if err := d.deleteInBatches(ctx, "requests", `ts < ?`, cutoff); err != nil {
 		return err
 	}
-	_, err := d.sql.ExecContext(ctx, `DELETE FROM requests WHERE id <= (SELECT MAX(id) FROM requests) - ?`, MaxRequestRows)
-	return err
+	return d.deleteInBatches(ctx, "requests", `id <= (SELECT MAX(id) FROM requests) - ?`, MaxRequestRows)
 }
 
 // EventIDForRequest returns the security event recorded for a request, or 0.

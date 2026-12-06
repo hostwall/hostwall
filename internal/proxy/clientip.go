@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+
+	"github.com/hostwall/hostwall/internal/config"
 )
 
 // ClientIP returns the real client address. Forwarding headers are only
@@ -33,12 +35,48 @@ func ClientIP(r *http.Request, trusted []netip.Prefix) string {
 			}
 		}
 	}
-	for _, h := range []string{"CF-Connecting-IP", "True-Client-IP", "X-Real-IP"} {
-		if a, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get(h))); err == nil {
-			return a.Unmap().String()
-		}
+	// Without a usable X-Forwarded-For, fall back to single-address headers.
+	// CF-Connecting-IP and True-Client-IP are only believed from Cloudflare
+	// itself: another trusted proxy (nginx, a load balancer) usually passes
+	// them through unchanged, so a visitor could set them.
+	if a, ok := singleAddrHeader(r, peer); ok {
+		return a
 	}
 	return peer.String()
+}
+
+// singleAddrHeader returns the client address from CF-Connecting-IP,
+// True-Client-IP or X-Real-IP, if the peer may set it.
+func singleAddrHeader(r *http.Request, peer netip.Addr) (string, bool) {
+	names := []string{"X-Real-IP"}
+	if config.IsCloudflare(peer) {
+		names = []string{"CF-Connecting-IP", "True-Client-IP", "X-Real-IP"}
+	}
+	for _, h := range names {
+		if a, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get(h))); err == nil {
+			return a.Unmap().String(), true
+		}
+	}
+	return "", false
+}
+
+// spoofableIPHeaders are client-address headers some apps believe (for
+// example WordPress and Magento plugins built for Cloudflare). They are
+// removed before the request reaches the app unless they agree with the
+// client address HostWall worked out.
+var spoofableIPHeaders = []string{"CF-Connecting-IP", "True-Client-IP"}
+
+// scrubIPHeaders removes client-address headers that don't match ip.
+func scrubIPHeaders(h http.Header, ip string) {
+	for _, name := range spoofableIPHeaders {
+		v := h.Get(name)
+		if v == "" {
+			continue
+		}
+		if a, err := netip.ParseAddr(strings.TrimSpace(v)); err != nil || a.Unmap().String() != ip || len(h.Values(name)) > 1 {
+			h.Del(name)
+		}
+	}
 }
 
 // forwardedProto is the scheme the client used: ours, or the one a trusted

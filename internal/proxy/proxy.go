@@ -307,6 +307,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		r.Body = http.MaxBytesReader(sw, r.Body, site.maxBody)
 	}
+	limitBodyRate(sw, r)
 
 	now := time.Now()
 	if site.flood != nil && site.Config.Mode != config.ModeOff && site.flood.hit(now, site.Config.FloodThreshold) {
@@ -424,7 +425,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// visitors without a pass.
 	if t.challenge != nil && r.URL.Path == ChallengePath && r.Method == http.MethodPost && site.Config.Mode != config.ModeOff {
 		st.outcome.Challenged = true
-		t.challenge.Answer(sw, r, site.Config.Domain, st.clientIP, st.id)
+		t.challenge.Answer(sw, r, site.Config.Domain, st.clientIP, st.id, st.proto == "https")
 		return
 	}
 	if t.challenge != nil && site.Config.Mode != config.ModeOff && (rule == nil || !rule.allow) &&
@@ -628,6 +629,7 @@ func newReverseProxy(s *Site, transport http.RoundTripper, rec *recorder.Recorde
 			if st != nil {
 				pr.Out.Header.Set("X-Forwarded-For", st.clientIP)
 				pr.Out.Header.Set("X-Real-IP", st.clientIP)
+				scrubIPHeaders(pr.Out.Header, st.clientIP)
 				pr.Out.Header.Set("X-Request-Id", st.id)
 			}
 			pr.Out.Header.Set("X-Forwarded-Proto", proto)

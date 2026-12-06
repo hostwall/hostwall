@@ -32,6 +32,8 @@ sites:
 
 Your app isn't listed? Leave `app` out. The general rules still protect the site, and you can add [path rate limits](./configuration.md#sites) for its login page yourself.
 
+Is the app already running on this server behind nginx or Apache? [Protect a site that already runs on this server](./same-server.md) walks through moving the web server to a local port, HTTPS settings and real visitor addresses.
+
 ## How the rules behave
 
 - In **monitor mode** the app rules only record what they would block, like every other rule. Blocked requests show on the Attacks page as **Sensitive file access** or **User enumeration**.

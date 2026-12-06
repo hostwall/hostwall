@@ -255,8 +255,10 @@ func (c *Challenger) Serve(w http.ResponseWriter, r *http.Request, site, ip, ret
 }
 
 // Answer handles a POST to ChallengePath: it checks the answer and, if it
-// is right, sets the pass cookie and sends the visitor back.
-func (c *Challenger) Answer(w http.ResponseWriter, r *http.Request, site, ip, requestID string) bool {
+// is right, sets the pass cookie and sends the visitor back. secure marks the
+// cookie HTTPS-only; it is true when the visitor used HTTPS, also when a
+// trusted proxy such as Cloudflare ended the HTTPS connection.
+func (c *Challenger) Answer(w http.ResponseWriter, r *http.Request, site, ip, requestID string, secure bool) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := r.ParseForm(); err != nil {
 		c.Serve(w, r, site, ip, "/", "The check didn't go through. Please try again.", requestID)
@@ -284,7 +286,7 @@ func (c *Challenger) Answer(w http.ResponseWriter, r *http.Request, site, ip, re
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name: clearCookie, Value: c.clearance(site, bind, now), Path: "/",
-		MaxAge: int(c.cfg.Duration().Seconds()), HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode,
+		MaxAge: int(c.cfg.Duration().Seconds()), HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, ret, http.StatusSeeOther)

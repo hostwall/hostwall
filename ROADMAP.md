@@ -59,7 +59,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 - [ ] README demo animation and screenshots
 - [ ] Soft launch on r/selfhosted (see the launch plan)
 
-**Exit criteria:** under 1 ms added for clean requests; under 128 MB RAM for a small site; install-to-protected under 2 minutes; no known false positives on WordPress default pages.
+**Exit criteria:** about 2–3 ms added for clean requests on a small VPS; under 128 MB RAM for a small site; install-to-protected under 2 minutes; no known false positives on WordPress default pages.
 
 ---
 

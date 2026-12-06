@@ -27,6 +27,20 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 - **I'm under attack** switch in the top bar: checks every new visitor of every site for 1, 6 or 24 hours or until turned off.
 - **Rate limits for paths** (`rate_limits`): stricter limits for a login page, an API or any other path, per second, minute or hour, optionally for some methods only. The most specific path wins, and each is counted per IP address on top of the site-wide limit. Edit them on the site page too.
 
+### Security
+
+- **Visitors can no longer fake their address to your app.** `CF-Connecting-IP` and `True-Client-IP` sent by a visitor were passed to the app unchanged, and many WordPress and Magento plugins believe them. HostWall now removes them unless they match the address it worked out. It also believes these two headers only when the request comes from Cloudflare's own addresses, not from any trusted proxy.
+- **Slow uploads are cut off.** A request body must keep up at least 1 KB/s after 30 seconds, so slowly sent uploads ("slow POST" attacks) can't hold connections open. Normal uploads, slow responses and WebSockets are not affected.
+- **Wrong passwords on the account page are limited:** after 5 wrong passwords in 15 minutes, changing the password or turning off two-factor sign-in is refused for a while, so a stolen session can't be used to guess the password. The attempts show on the Activity page.
+- **The visitor-check cookie is HTTPS-only behind Cloudflare** and other trusted proxies that end HTTPS, not only when HostWall ends HTTPS itself.
+- **A dashboard without HTTPS must listen on a loopback address.** With `dashboard_tls: false`, HostWall refuses to start if the dashboard is reachable from other machines.
+- Release builds use Go 1.27.4 (Go 1.26.0 has known `net/http` and `crypto/tls` vulnerabilities).
+
+### Changed
+
+- **The security event list is capped at 1,000,000 entries**, like the request log, so an attack flood can't fill the disk within the retention period. Old events and request log entries are deleted a few thousand at a time, so a large clean-up doesn't hold up new events.
+- The systemd unit allows 30 seconds to stop, and the Docker examples set `stop_grace_period: 30s` and log size limits, so open requests finish and events are saved on shutdown, and container logs don't grow forever.
+
 ### Fixed
 
 - **Dashboard polish:** counts in Overview insights read "1 request", not "1 requests"; tabs on a site's page and in Settings wrap on phones instead of hiding off screen; when the HTTPS listener is off, the site list, a site's page and Settings → Certificates say so instead of showing HTTPS as on or waiting for certificates; requests refused by an access rule show "—" instead of a score of 0 or a time of 0 µs; the status pill in the top bar is shortened on phones; the error page HTML box has a label for screen readers.

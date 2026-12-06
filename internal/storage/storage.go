@@ -462,7 +462,7 @@ func (d *DB) ResetUser(ctx context.Context, name, hash string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
 	res, err := tx.ExecContext(ctx, `UPDATE users SET pass_hash = ?, totp_secret = '', must_change = 1 WHERE email = ?`, hash, name)
 	if err != nil {
 		return err
@@ -582,15 +582,24 @@ func (d *DB) DeleteException(ctx context.Context, id int64) error {
 
 // ---------- maintenance ----------
 
-// Prune deletes events older than eventDays, requests older than
-// requestDays (and beyond MaxRequestRows), stats older than 90 days, audit
-// entries older than AuditKeepDays and access rules that expired a day ago.
+// MaxEventRows caps the security event list so an attack flood can't fill
+// the disk within the retention period: about 1-2 GB at most. The oldest
+// events go first.
+const MaxEventRows = 1_000_000
+
+// Prune deletes events older than eventDays (and beyond MaxEventRows),
+// requests older than requestDays (and beyond MaxRequestRows), stats older
+// than 90 days, audit entries older than AuditKeepDays and access rules that
+// expired a day ago.
 func (d *DB) Prune(ctx context.Context, eventDays, requestDays int) error {
 	if err := d.PruneRequests(ctx, requestDays); err != nil {
 		return err
 	}
 	cutoff := time.Now().AddDate(0, 0, -eventDays).UnixMilli()
-	if _, err := d.sql.ExecContext(ctx, `DELETE FROM events WHERE ts < ?`, cutoff); err != nil {
+	if err := d.deleteInBatches(ctx, "events", `ts < ?`, cutoff); err != nil {
+		return err
+	}
+	if err := d.deleteInBatches(ctx, "events", `id <= (SELECT MAX(id) FROM events) - ?`, MaxEventRows); err != nil {
 		return err
 	}
 	if _, err := d.sql.ExecContext(ctx, `DELETE FROM audit WHERE ts < ?`, time.Now().AddDate(0, 0, -AuditKeepDays).UnixMilli()); err != nil {
@@ -609,4 +618,26 @@ func (d *DB) BackupTo(ctx context.Context, path string) error {
 	_ = os.Remove(path)
 	_, err := d.sql.ExecContext(ctx, `VACUUM INTO ?`, path)
 	return err
+}
+
+// deleteBatch is how many rows deleteInBatches removes per statement.
+const deleteBatch = 5000
+
+// deleteInBatches deletes the rows of table matching where, a few thousand
+// at a time. One huge DELETE would hold the write lock long enough to stall
+// the recorder, which matters most during the flood that filled the table.
+func (d *DB) deleteInBatches(ctx context.Context, table, where string, args ...any) error {
+	q := `DELETE FROM ` + table + ` WHERE id IN (SELECT id FROM ` + table + ` WHERE ` + where + ` LIMIT ` + strconv.Itoa(deleteBatch) + `)`
+	for {
+		res, err := d.sql.ExecContext(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n < deleteBatch {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 }

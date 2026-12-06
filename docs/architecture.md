@@ -73,7 +73,7 @@
    └──► event ─► storage ─► dashboard · alerts · metrics
 ```
 
-Performance targets: under 1 ms added for clean requests, under 5 ms for deep inspection, under 128 MB RAM for a small site.
+Performance targets: about 2–3 ms added for clean requests on a small VPS, more for large form or JSON bodies (every field is checked), under 128 MB RAM for a small site. Measured on a 2-core laptop CPU (2026-12-06): 2.7 ms added per clean GET, about 1,200 clean requests a second, 65 MB idle.
 
 Failure handling: each site chooses **fail open** (serve traffic if inspection errors or times out) or **fail closed** (block). Inspection has per-request time and body-size limits.
 

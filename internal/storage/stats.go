@@ -24,7 +24,7 @@ func (d *DB) AddStats(ctx context.Context, rows []StatRow) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO stats(minute, site, requests, blocked, monitored, errors, waf_us, inspected)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(minute, site) DO UPDATE SET

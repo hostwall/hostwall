@@ -49,3 +49,24 @@ func ParseTrustedProxies(list []string) ([]netip.Prefix, error) {
 	}
 	return out, nil
 }
+
+// cloudflarePrefixes is the "cloudflare" group, parsed once.
+var cloudflarePrefixes = func() []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(proxyGroups["cloudflare"]))
+	for _, c := range proxyGroups["cloudflare"] {
+		out = append(out, netip.MustParsePrefix(c))
+	}
+	return out
+}()
+
+// IsCloudflare reports whether a is one of Cloudflare's addresses. Headers
+// only Cloudflare sets (CF-Connecting-IP) are believed only from these.
+func IsCloudflare(a netip.Addr) bool {
+	a = a.Unmap()
+	for _, p := range cloudflarePrefixes {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}

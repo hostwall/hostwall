@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -122,10 +123,18 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, u storag
 	if !readJSON(w, r, &in) {
 		return
 	}
+	key := confirmKey(u)
+	if !s.confirm.Allowed(key) {
+		writeError(w, http.StatusTooManyRequests, "too many wrong passwords; wait 15 minutes")
+		return
+	}
 	if !auth.CheckPassword(u.PassHash, in.Current) {
+		s.confirm.Fail(key)
+		s.audit(r, u.Email, "account.password_failed", "", "wrong current password")
 		writeError(w, http.StatusUnauthorized, "current password is wrong")
 		return
 	}
+	s.confirm.Reset(key)
 	if in.New == in.Current {
 		writeError(w, http.StatusBadRequest, "choose a password different from the current one")
 		return
@@ -217,10 +226,18 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request, u sto
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
+	key := confirmKey(u)
+	if !s.confirm.Allowed(key) {
+		writeError(w, http.StatusTooManyRequests, "too many wrong attempts; wait 15 minutes")
+		return
+	}
 	if !auth.CheckPassword(u.PassHash, in.Password) || !s.totp.Verify(u.Email, u.TOTPSecret, strings.TrimSpace(in.Code)) {
+		s.confirm.Fail(key)
+		s.audit(r, u.Email, "account.2fa_off_failed", "", "wrong password or code")
 		writeError(w, http.StatusUnauthorized, "wrong password or code")
 		return
 	}
+	s.confirm.Reset(key)
 	if err := s.o.DB.SetTOTP(r.Context(), u.ID, ""); err != nil {
 		s.internalError(w, "could not save", err)
 		return
@@ -229,3 +246,6 @@ func (s *Server) handleTOTPDisable(w http.ResponseWriter, r *http.Request, u sto
 	s.audit(r, u.Email, "account.2fa_off", "", "")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
+
+// confirmKey is the limiter key for re-entering the password while signed in.
+func confirmKey(u storage.User) string { return "user:" + strconv.FormatInt(u.ID, 10) }

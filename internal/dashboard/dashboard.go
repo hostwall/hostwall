@@ -90,8 +90,12 @@ type Server struct {
 	// userLogins is per account and much looser, so one attacker can't lock
 	// the admin out; it only slows guessing spread across many IPs.
 	userLogins *auth.Limiter
-	pending    sync.Map // user ID -> pendingTOTP (2FA being turned on)
-	releases   releaseCheck
+	// confirm limits wrong passwords and codes on signed-in pages (change
+	// password, turn off 2FA), per account, so a stolen session can't be used
+	// to guess the password.
+	confirm  *auth.Limiter
+	pending  sync.Map // user ID -> pendingTOTP (2FA being turned on)
+	releases releaseCheck
 }
 
 type pendingTOTP struct {
@@ -112,6 +116,7 @@ func New(o Options) *Server {
 		totp:       auth.NewTOTPVerifier(),
 		logins:     auth.NewLimiter(5, 15*time.Minute),
 		userLogins: auth.NewLimiter(100, 15*time.Minute),
+		confirm:    auth.NewLimiter(5, 15*time.Minute),
 	}
 	pub := func(pattern string, h http.HandlerFunc) { s.mux.HandleFunc(pattern, h) }
 	priv := func(pattern string, h func(http.ResponseWriter, *http.Request, storage.User)) {

@@ -11,6 +11,8 @@ const ACTIONS = {
   'account.password': ['Changed password', 'key', ''],
   'account.2fa_on': ['Turned on two-factor sign-in', 'shield', 'ok'],
   'account.2fa_off': ['Turned off two-factor sign-in', 'unlock', 'warn'],
+  'account.password_failed': ['Wrong password when changing it', 'alert', 'bad'],
+  'account.2fa_off_failed': ['Failed to turn off two-factor sign-in', 'alert', 'bad'],
   'account.reset': ['Reset admin access', 'key', 'warn'],
   'site.create': ['Added site', 'plus', 'ok'],
   'site.update': ['Changed site', 'edit', ''],

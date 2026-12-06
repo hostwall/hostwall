@@ -266,7 +266,7 @@ func (m *Manager) download(ctx context.Context, url string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
 	}
-	var body io.Reader = io.LimitReader(resp.Body, maxDownload)
+	body := io.LimitReader(resp.Body, maxDownload)
 	if strings.HasSuffix(url, ".gz") {
 		gz, err := gzip.NewReader(body)
 		if err != nil {

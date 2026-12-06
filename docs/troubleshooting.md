@@ -59,7 +59,7 @@ sudo ss -ltnp '( sport = :80 or sport = :443 or sport = :9443 )'
 Usually it's nginx, Apache or Caddy. Either:
 
 - stop and disable it (`sudo systemctl disable --now nginx`) and point HostWall at your app directly; or
-- move it to another port (for example `127.0.0.1:8081`) and use that as HostWall's upstream; or
+- move it to another port (for example `127.0.0.1:8080`) and use that as HostWall's upstream (step by step for WordPress and Magento: [Protect a site that already runs on this server](./same-server.md)); or
 - keep it in front and run HostWall behind it on another port. See [Running behind another proxy](#running-behind-another-proxy).
 
 Then `sudo systemctl restart hostwall`.
@@ -183,6 +183,7 @@ It prints a new random password for `admin`, turns two-factor sign-in off and si
 - The browser warning about the certificate is expected (it's self-signed). Accept it to continue.
 - If you set `server.dashboard` to `0.0.0.0:9443`, restart HostWall and open port 9443 in your firewalls (preferably only for your own IP).
 - Check that the dashboard is enabled and listening: the log has a `listening name=dashboard ...` line at startup.
+- HostWall won't start with `server.dashboard: ... is reachable from other machines but dashboard_tls is off`: a dashboard without HTTPS must listen on `127.0.0.1`. Turn `dashboard_tls` back on, or keep the dashboard on `127.0.0.1` and use the SSH tunnel above.
 
 ## Config change not applied
 

@@ -111,7 +111,8 @@ If you use a config file, consider mounting its **directory** (`./config:/etc/ho
 
 ```sh
 docker run -d --name hostwall \
-  --restart unless-stopped \
+  --restart unless-stopped --stop-timeout 30 \
+  --log-opt max-size=10m --log-opt max-file=3 \
   -p 80:80 -p 443:443 \
   -p 127.0.0.1:9443:9443 \
   -v hostwall-data:/var/lib/hostwall \
@@ -131,6 +132,11 @@ services:
     image: ghcr.io/hostwall/hostwall:latest
     container_name: hostwall
     restart: unless-stopped
+    stop_grace_period: 30s          # time to finish open requests and save events
+    logging:                        # keep container logs from filling the disk
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "80:80"
       - "443:443"

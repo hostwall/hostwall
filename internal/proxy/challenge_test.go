@@ -206,3 +206,35 @@ func TestChallengeTokens(t *testing.T) {
 		t.Error("bad nonce accepted")
 	}
 }
+
+// Behind a proxy that ends HTTPS (Cloudflare), the pass is still HTTPS-only.
+func TestChallengeCookieSecureBehindProxy(t *testing.T) {
+	f := setupWith(t, withChallenger(testChallenger(config.ChallengePoW)),
+		config.Site{Domain: "chal.test", Mode: config.ModeMonitor, Challenge: config.ChallengeAll})
+	viaProxy := func(r *http.Request) {
+		r.RemoteAddr = "10.0.0.5:1" // trusted in the fixture
+		r.Header.Set("X-Forwarded-For", "198.51.100.20")
+		r.Header.Set("X-Forwarded-Proto", "https")
+	}
+	pass := func(mod func(*http.Request)) *http.Cookie {
+		w := f.do("GET", "http://chal.test/", "", mod)
+		m := tokenRe.FindStringSubmatch(w.Body.String())
+		if m == nil {
+			t.Fatal("no token on the page")
+		}
+		w = post(f, "http://chal.test"+ChallengePath, url.Values{"c": {m[1]}, "n": {solve(t, m[1], 12)}}, mod)
+		for _, c := range w.Result().Cookies() {
+			if c.Name == clearCookie {
+				return c
+			}
+		}
+		t.Fatalf("no pass cookie (status %d)", w.Code)
+		return nil
+	}
+	if c := pass(viaProxy); !c.Secure {
+		t.Error("pass over HTTPS via a trusted proxy is not Secure")
+	}
+	if c := pass(nil); c.Secure {
+		t.Error("pass over plain HTTP must not be Secure, or the browser drops it")
+	}
+}

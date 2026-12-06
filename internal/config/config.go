@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"net/http"
 	"net/url"
 	"os"
@@ -953,6 +954,9 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("%s: %q is not host:port", l.name, l.addr))
 		}
 	}
+	if err := dashboardExposure(c.Server.Dashboard, c.Server.DashboardTLS); err != nil {
+		errs = append(errs, err)
+	}
 	if c.Server.Metrics != "" {
 		if _, _, err := net.SplitHostPort(c.Server.Metrics); err != nil {
 			errs = append(errs, fmt.Errorf("server.metrics: %q is not host:port", c.Server.Metrics))
@@ -1204,4 +1208,26 @@ func (c *Config) Resolve(p string) string {
 		return p
 	}
 	return filepath.Join(filepath.Dir(c.Path), p)
+}
+
+// dashboardExposure refuses a dashboard that other machines can reach over
+// plain HTTP: the password and session cookie would cross the network
+// unencrypted. Without HTTPS it must listen on a loopback address (reach it
+// with an SSH tunnel, or put your own HTTPS proxy on the same machine).
+func dashboardExposure(addr string, tlsOn *bool) error {
+	if addr == "off" || tlsOn == nil || *tlsOn {
+		return nil
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil // reported by the host:port check
+	}
+	if host == "localhost" {
+		return nil
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && ip.Unmap().IsLoopback() {
+		return nil
+	}
+	return fmt.Errorf("server.dashboard: %q is reachable from other machines but dashboard_tls is off; "+
+		"turn dashboard_tls on, or listen on 127.0.0.1 and use an SSH tunnel", addr)
 }

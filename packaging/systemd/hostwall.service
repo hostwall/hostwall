@@ -13,6 +13,8 @@ Group=hostwall
 ExecStart=/usr/local/bin/hostwall run --config /etc/hostwall/hostwall.yaml
 Restart=on-failure
 RestartSec=2s
+# On stop, open requests get up to 15 seconds to finish, then events are saved.
+TimeoutStopSec=30s
 LimitNOFILE=1048576
 
 # Bind ports 80 and 443 without running as root.

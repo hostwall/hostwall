@@ -11,7 +11,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -139,7 +138,7 @@ func TestParsePublicKey(t *testing.T) {
 	if _, err := ParsePublicKey(base64.StdEncoding.EncodeToString(pub)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ParsePublicKey(fmt.Sprint("abc")); err == nil {
+	if _, err := ParsePublicKey("abc"); err == nil {
 		t.Fatal("bad key accepted")
 	}
 }

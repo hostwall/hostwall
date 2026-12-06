@@ -2,12 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/hostwall/hostwall/internal/auth"
+	"github.com/hostwall/hostwall/internal/storage"
 )
 
 func TestRunExitCodes(t *testing.T) {
@@ -108,5 +110,34 @@ func TestHashPassword(t *testing.T) {
 	}
 	if err := cmdHashPassword(nil, strings.NewReader("short\n"), &out, &errOut); err == nil {
 		t.Fatal("short password accepted")
+	}
+}
+
+func TestSiteAddWithApp(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openForTest(data); err != nil {
+		t.Fatal(err)
+	}
+	common := []string{"--config", filepath.Join(dir, "none.yaml"), "--data", data}
+	var out, errOut bytes.Buffer
+	if code := run(append([]string{"site", "add", "wp.test", "--upstream", "127.0.0.1:8080", "--app", "WordPress"}, common...), &out, &errOut); code != 0 {
+		t.Fatalf("add with app: code %d, %q", code, errOut.String())
+	}
+	db, err := storage.Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sites, err := db.Sites(context.Background())
+	db.Close()
+	if err != nil || len(sites) != 1 || sites[0].App != "wordpress" {
+		t.Fatalf("saved sites %+v (err %v), want app wordpress", sites, err)
+	}
+	errOut.Reset()
+	if code := run(append([]string{"site", "add", "x.test", "--upstream", "127.0.0.1:8080", "--app", "notanapp"}, common...), &out, &errOut); code == 0 {
+		t.Fatal("unknown app accepted")
 	}
 }

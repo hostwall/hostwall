@@ -158,7 +158,7 @@ hostwall
 
 | Area | Target |
 | --- | --- |
-| Latency added | under 1 ms for clean requests, under 5 ms with deep inspection |
+| Latency added | about 2–3 ms for clean requests on a small VPS |
 | Memory | under 128 MB for small sites |
 | Dashboard | every page under 1 second |
 | False positives | under 1% on the benchmark's clean traffic |

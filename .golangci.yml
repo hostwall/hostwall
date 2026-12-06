@@ -1,0 +1,26 @@
+version: "2"
+
+linters:
+  default: standard
+  settings:
+    staticcheck:
+      checks:
+        - all
+        # Style-only checks we don't follow.
+        - -ST1000 # package comments on every file
+        - -ST1003 # initialisms in names
+        - -ST1016 # receiver names
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        - -ST1023 # explicit types in var declarations
+        - -QF1001 # De Morgan rewrites
+        - -QF1008 # embedded field selectors
+  exclusions:
+    presets:
+      - std-error-handling # unchecked Close, Remove, fmt.Fprint and friends
+      - common-false-positives
+    rules:
+      # Test helpers write to buffers and recorders that cannot fail.
+      - path: _test\.go
+        linters: [errcheck]

@@ -82,7 +82,7 @@ func (d *DB) InsertEvents(ctx context.Context, events []Event) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
 	stmt, err := tx.PrepareContext(ctx, `INSERT INTO events(ts, request_id, site, action, status, client_ip, method, uri,
 		user_agent, category, score, rule_ids, details, country) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
