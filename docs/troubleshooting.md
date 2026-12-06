@@ -131,6 +131,10 @@ HostWall can't reach your app. Check:
 
 The site form in the dashboard has an upstream check that shows what HostWall gets when it connects.
 
+## 503 "Busy, try again"
+
+HostWall checks request bodies (forms, JSON) a few at a time. When it is flooded with large requests, a request with a body that waits more than 3 seconds gets this page; page views keep working. The log says `request bodies refused: every inspection slot was busy`. If it happens during normal traffic, the server is short of CPU for its traffic: give it more cores, or add `rate_limits` for the paths that receive large posts. See [Fail open or closed](./configuration.md#fail-open-or-closed).
+
 ## 404 "Site not found"
 
 "No website is configured for this address" means no site has this hostname as its `domain` or in `aliases`.

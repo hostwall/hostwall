@@ -128,6 +128,15 @@ func (e *Engine) Inspect(r *http.Request, site, clientIP string) (v *Verdict, do
 		}
 	}
 
+	// The body has been read (without holding a slot, so slow uploads can't
+	// block others); checking it is the CPU-heavy part, so it takes a slot.
+	if hasBody(r) {
+		release, err := acquireBodySlot(r)
+		if err != nil {
+			return nil, done, err
+		}
+		defer release()
+	}
 	it, err := tx.ProcessRequestBody()
 	if err != nil {
 		return nil, done, fmt.Errorf("inspect request body: %w", err)

@@ -4,6 +4,17 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-06
+
+### Added
+
+- **Health checks:** `GET /healthz` on the dashboard and metrics addresses answers `200 {"status":"ok"}` when HostWall is up and its database answers (`503` otherwise), with no sign-in, for uptime monitors and load balancers. `hostwall health` exits 0 when HostWall is running, and the Docker image uses it as its `HEALTHCHECK`.
+- **Uninstall:** `curl -fsSL https://www.hostwall.io/install | sh -s -- uninstall` removes the service and the binary and keeps your config and data; add `--purge` to delete those and the `hostwall` user too.
+
+### Security
+
+- **A flood of large requests can't take the CPU away from everyone else.** Request bodies (forms, JSON) are checked a few at a time, about half the CPU cores; page views and other requests without a body never wait. A body that can't be checked within 3 seconds gets a `503` "Busy, try again" with `Retry-After`, on every site: it is never passed on unchecked, even with `fail: open`, so a flood can't switch the firewall off.
+
 ## [1.0.0] - 2026-12-06
 
 First stable release. Everything below and in the development history is included.
@@ -101,5 +112,6 @@ The first public release.
 - `hostwall backup` and `restore` work when run as root against a data directory owned by the service user.
 - On Windows, path-traversal and command-injection rules missed attacks. Coraza's path normalization turned `/` into `\`; hostwall now uses a portable version.
 
-[Unreleased]: https://github.com/hostwall/hostwall/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/hostwall/hostwall/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/hostwall/hostwall/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/hostwall/hostwall/releases/tag/v1.0.0

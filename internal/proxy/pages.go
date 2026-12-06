@@ -142,3 +142,9 @@ func notFoundPage() page {
 	return page{Status: http.StatusNotFound, Title: "Site not found",
 		Message: "No website is configured for this address.", Color: "#5d6470"}
 }
+
+func busyPage(requestID string) page {
+	return page{Kind: config.PageError, Status: http.StatusServiceUnavailable, Title: "Busy, try again",
+		Message:   "The website's security system is very busy and couldn't check what you sent. Please try again in a few seconds.",
+		RequestID: requestID, Color: "#b45309"}
+}

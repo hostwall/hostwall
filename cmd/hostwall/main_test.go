@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hostwall/hostwall/internal/auth"
 	"github.com/hostwall/hostwall/internal/storage"
@@ -139,5 +140,28 @@ func TestSiteAddWithApp(t *testing.T) {
 	errOut.Reset()
 	if code := run(append([]string{"site", "add", "x.test", "--upstream", "127.0.0.1:8080", "--app", "notanapp"}, common...), &out, &errOut); code == 0 {
 		t.Fatal("unknown app accepted")
+	}
+}
+
+func TestHealthCommand(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	common := []string{"--config", filepath.Join(dir, "none.yaml"), "--data", data}
+	db, err := storage.Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run(append([]string{"health"}, common...), &out, &errOut); code != 1 {
+		t.Fatalf("no heartbeat: code %d, want 1", code)
+	}
+	_ = db.SetSetting(context.Background(), storage.KeyHeartbeat, time.Now().UTC().Format(time.RFC3339))
+	db.Close()
+	out.Reset()
+	if code := run(append([]string{"health"}, common...), &out, &errOut); code != 0 || strings.TrimSpace(out.String()) != "ok" {
+		t.Fatalf("fresh heartbeat: code %d, out %q, err %q", code, out.String(), errOut.String())
 	}
 }

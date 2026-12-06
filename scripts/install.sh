@@ -5,8 +5,12 @@
 #
 # Installs the latest release to /usr/local/bin, creates a "hostwall" system
 # user, and on systemd hosts starts the service. Re-running it upgrades.
+#
+#   curl -fsSL https://www.hostwall.io/install | sh -s -- uninstall [--purge]
+#
+# removes it again (--purge also deletes the config and data).
 # Environment:
-#   HOSTWALL_VERSION=v0.1.0   install a specific version
+#   HOSTWALL_VERSION=v1.0.0   install a specific version
 #   HOSTWALL_NO_SERVICE=1     only install the binary
 #   HOSTWALL_BASE_URL=...     download release files from this URL instead of GitHub (mirrors, CI tests)
 set -eu
@@ -26,6 +30,56 @@ if [ "$(id -u)" -ne 0 ]; then
   command -v sudo >/dev/null 2>&1 || fail "run as root or install sudo"
   SUDO="sudo"
 fi
+
+# ---------- uninstall ----------
+# curl -fsSL https://www.hostwall.io/install | sh -s -- uninstall [--purge]
+# Stops and removes the service and the binary. Your config and data (sites,
+# certificates, accounts, events) stay unless --purge is given.
+uninstall() {
+  purge="$1"
+  if command -v systemctl >/dev/null 2>&1 && [ -f "$UNIT" ]; then
+    say "Stopping and removing the hostwall service"
+    $SUDO systemctl disable --now hostwall >/dev/null 2>&1 || true
+    $SUDO rm -f "$UNIT"
+    $SUDO systemctl daemon-reload
+  fi
+  if [ -f "$BIN_DIR/hostwall" ]; then
+    say "Removing $BIN_DIR/hostwall"
+    $SUDO rm -f "$BIN_DIR/hostwall" "$BIN_DIR/hostwall.old"
+  fi
+  if [ "$purge" = "1" ]; then
+    say "Deleting $CONF_DIR and $DATA_DIR (config, data, certificates)"
+    $SUDO rm -rf "$CONF_DIR" "$DATA_DIR"
+    if id hostwall >/dev/null 2>&1; then
+      say "Removing the hostwall system user"
+      if command -v userdel >/dev/null 2>&1; then
+        $SUDO userdel hostwall || true
+      else
+        $SUDO deluser hostwall || true
+      fi
+    fi
+    echo
+    echo "[HostWall] Removed completely."
+  else
+    echo
+    echo "[HostWall] Removed. Your config and data were kept:"
+    echo "           $CONF_DIR and $DATA_DIR"
+    echo "           Re-running the installer picks them up again. To delete them too:"
+    echo "           curl -fsSL https://www.hostwall.io/install | sh -s -- uninstall --purge"
+  fi
+  exit 0
+}
+
+case "${1:-}" in
+  uninstall)
+    case "${2:-}" in
+      --purge) uninstall 1 ;;
+      "") uninstall 0 ;;
+      *) fail "unknown option: $2 (use: uninstall [--purge])" ;;
+    esac ;;
+  "") ;;
+  *) fail "unknown command: $1 (use: uninstall [--purge])" ;;
+esac
 
 os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$os" in

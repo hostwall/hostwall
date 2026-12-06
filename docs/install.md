@@ -73,16 +73,19 @@ Re-running the install script also upgrades: it replaces the binary and restarts
 
 ### Uninstall
 
-Take a backup first if you might want your data back (`sudo hostwall backup --out /tmp/hostwall-backup.tar.gz`). Then:
+Remove the service and the binary, and keep your config and data (sites, certificates, accounts) for a later reinstall:
 
 ```sh
-sudo systemctl disable --now hostwall
-sudo rm /etc/systemd/system/hostwall.service
-sudo systemctl daemon-reload
-sudo rm /usr/local/bin/hostwall
-sudo rm -rf /etc/hostwall /var/lib/hostwall   # config, database and certificates
-sudo userdel hostwall
+curl -fsSL https://www.hostwall.io/install | sh -s -- uninstall
 ```
+
+Remove everything, including `/etc/hostwall`, `/var/lib/hostwall` and the `hostwall` user. Take a backup first if you might want your data back (`sudo hostwall backup --out /tmp/hostwall-backup.tar.gz`):
+
+```sh
+curl -fsSL https://www.hostwall.io/install | sh -s -- uninstall --purge
+```
+
+Or by hand: `sudo systemctl disable --now hostwall`, remove `/etc/systemd/system/hostwall.service` and `/usr/local/bin/hostwall`, then (for a full removal) `/etc/hostwall`, `/var/lib/hostwall` and the `hostwall` user.
 
 ---
 

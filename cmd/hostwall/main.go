@@ -22,6 +22,7 @@ Commands:
   validate   Check the configuration file
   reload     Apply configuration changes to a running hostwall
   status     Show whether HostWall is running, its sites and recent traffic
+  health     Exit 0 if HostWall is running (for Docker and scripts)
   site       Add, list, remove or change protected sites
   logs       Show security events (blocked and monitored requests)
   backup     Write config, data and certificates to one file
@@ -68,6 +69,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdReload(rest, stdout)
 	case "status":
 		err = cmdStatus(rest, stdout)
+	case "health":
+		err = cmdHealth(rest, stdout)
 	case "site":
 		err = cmdSite(rest, stdout)
 	case "logs":

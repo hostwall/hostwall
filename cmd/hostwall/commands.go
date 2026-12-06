@@ -720,3 +720,26 @@ func cmdHashPassword(args []string, stdin io.Reader, stdout, stderr io.Writer) e
 	fmt.Fprintln(stdout, hash)
 	return nil
 }
+
+// cmdHealth exits 0 when the running HostWall wrote a heartbeat in the last
+// 30 seconds, 1 otherwise. For Docker HEALTHCHECK and scripts; the image has
+// no curl, so this is the way to check from inside the container.
+func cmdHealth(args []string, stdout io.Writer) error {
+	var c common
+	fs := newFlags("health", &c)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	_, db, err := c.openDB()
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	beat, _ := db.Setting(context.Background(), storage.KeyHeartbeat)
+	t, err := time.Parse(time.RFC3339, beat)
+	if err != nil || time.Since(t) > 30*time.Second {
+		return errors.New("not running (no heartbeat in the last 30 seconds)")
+	}
+	fmt.Fprintln(stdout, "ok")
+	return nil
+}

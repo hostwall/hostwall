@@ -723,6 +723,7 @@ func (s *Server) listen(cfg *config.Config) ([]*listener, error) {
 	}
 	if cfg.Server.Metrics != "" {
 		mux := http.NewServeMux()
+		mux.HandleFunc("GET /healthz", dashboard.HealthHandler(s.db, s.opts.Version))
 		mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/plain; version=0.0.4")
 			s.rec.WriteMetrics(w, s.opts.Version)

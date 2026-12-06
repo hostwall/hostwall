@@ -123,6 +123,7 @@ func New(o Options) *Server {
 		s.mux.HandleFunc(pattern, s.requireUser(h, false))
 	}
 
+	pub("GET /healthz", HealthHandler(o.DB, o.Version))
 	pub("GET /api/state", s.handleState)
 	pub("POST /api/login", s.handleLogin)
 	pub("POST /api/logout", s.handleLogout)

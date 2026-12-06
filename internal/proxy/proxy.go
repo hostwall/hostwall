@@ -449,6 +449,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if inspect {
 		v, done, err := t.engine.Inspect(r, site.Config.Domain, st.clientIP)
 		defer done()
+		if errors.Is(err, waf.ErrBusy) {
+			// Never pass a body on unchecked because the firewall is busy,
+			// even on fail-open sites: a flood would switch it off.
+			st.outcome.Error = true
+			h.logBusy(site.Config.Domain)
+			sw.Header().Set("Retry-After", "5")
+			writePage(sw, r, busyPage(st.id))
+			return
+		}
 		if err != nil {
 			st.outcome.Error = true
 			h.log.Warn("inspection failed", "site", site.Config.Domain, "request_id", st.id, "err", err)

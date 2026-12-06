@@ -19,6 +19,10 @@ COPY --from=build /hostwall /usr/local/bin/hostwall
 ENV HOSTWALL_CONFIG=/etc/hostwall/hostwall.yaml \
     HOSTWALL_DATA=/var/lib/hostwall \
     HOSTWALL_DASHBOARD=0.0.0.0:9443
+# HostWall writes a heartbeat every few seconds; `hostwall health` checks it
+# (the image has no shell or curl).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD ["/usr/local/bin/hostwall", "health"]
 VOLUME ["/var/lib/hostwall"]
 EXPOSE 80 443 9443
 ENTRYPOINT ["/usr/local/bin/hostwall"]

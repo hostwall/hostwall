@@ -629,6 +629,8 @@ What happens when the WAF **can't** inspect a request because of an internal err
 
 Choose `closed` for sites where letting an uninspected request through is worse than a brief error, such as admin panels or payment APIs.
 
+**When HostWall is too busy.** Checking a request body (a form or JSON) costs far more than checking a page view, so bodies are checked a few at a time (about half the CPU cores). A request with a body that can't be checked within 3 seconds gets a `503` "Busy, try again" page with `Retry-After: 5`, **on every site, whatever `fail` says**: otherwise a flood of large requests could switch the firewall off. Page views and other requests without a body never wait. The log says `request bodies refused: every inspection slot was busy`.
+
 ## Security header presets
 
 HostWall can add security headers to your app's responses. **A header your app already sets is never replaced**, so your own values always win.

@@ -12,6 +12,7 @@ hostwall <command> [flags]
 | [`validate`](#validate) | Check the configuration file |
 | [`reload`](#reload) | Apply configuration changes to a running HostWall |
 | [`status`](#status) | Show whether HostWall is running, its sites and recent traffic |
+| [`health`](#health) | Exit 0 if HostWall is running (for Docker and scripts); see also `GET /healthz` |
 | [`site`](#site) | Add, list, remove or change protected sites |
 | [`logs`](#logs) | Show security events (blocked and monitored requests) |
 | [`backup`](#backup) | Write config, data and certificates to one file |
@@ -149,6 +150,16 @@ api.example.com  monitor  localhost:8080         dashboard  5120          0     
 ```
   dashboard: initial password not changed yet (see /var/lib/hostwall/initial-admin.txt)
 ```
+
+## health
+
+Exit `0` if HostWall is running (it wrote a heartbeat in the last 30 seconds), `1` if not. Meant for scripts and the Docker image's health check, which has no curl.
+
+```sh
+sudo hostwall health && echo up
+```
+
+For uptime monitors and load balancers, HostWall also answers `GET /healthz` on the dashboard address and, when it is on, the metrics address: `200 {"status":"ok","version":"v1.0.0"}` when it is up and its database answers, `503` otherwise. It needs no sign-in. Example: `curl -k https://127.0.0.1:9443/healthz`.
 
 ## site
 

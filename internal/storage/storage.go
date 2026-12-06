@@ -641,3 +641,9 @@ func (d *DB) deleteInBatches(ctx context.Context, table, where string, args ...a
 		}
 	}
 }
+
+// Ping reports whether the database answers a query.
+func (d *DB) Ping(ctx context.Context) error {
+	var n int
+	return d.sql.QueryRowContext(ctx, `SELECT 1`).Scan(&n)
+}

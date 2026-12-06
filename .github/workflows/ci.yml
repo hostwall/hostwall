@@ -71,9 +71,22 @@ jobs:
           sudo hostwall logs
       - name: Re-run the installer (upgrade path)
         run: HOSTWALL_BASE_URL=http://127.0.0.1:8000 HOSTWALL_VERSION="v$VERSION" sh scripts/install.sh && systemctl is-active hostwall
+      - name: Health checks
+        run: |
+          curl -fsS -k https://127.0.0.1:9443/healthz
+          sudo hostwall health
       - name: Service log
         if: always()
         run: sudo journalctl -u hostwall --no-pager | tail -n 100
+      - name: Uninstall keeps data, purge removes everything
+        run: |
+          sh scripts/install.sh uninstall
+          if systemctl is-active --quiet hostwall; then echo "service still running"; exit 1; fi
+          test ! -e /usr/local/bin/hostwall
+          sudo test -f /var/lib/hostwall/hostwall.db
+          sh scripts/install.sh uninstall --purge
+          test ! -e /var/lib/hostwall
+          if id hostwall 2>/dev/null; then echo "user still exists"; exit 1; fi
 
   docker:
     runs-on: ubuntu-latest
