@@ -42,7 +42,7 @@ jobs:
       - name: Verify the systemd unit
         run: systemd-analyze verify packaging/systemd/hostwall.service || true
       - name: Build a release snapshot
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"
           args: release --snapshot --clean --skip=sign --skip=before
