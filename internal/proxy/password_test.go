@@ -18,6 +18,9 @@ func pwHash(t *testing.T, pw string) string {
 }
 
 func TestPasswordGate(t *testing.T) {
+	// Lockouts are recorded once a minute per address; forget earlier runs.
+	botSeen.Delete("app.test|password|198.51.100.20")
+	start := time.Now().Unix() / 60
 	gate := &config.SitePassword{Paths: []string{"/admin"}, Users: []config.PasswordUser{{Name: "alice", Hash: pwHash(t, "correct horse")}}}
 	f := setupWith(t, nil, config.Site{Domain: "app.test", Mode: config.ModeBlock, Password: gate})
 	// Outside the gate: no password.
@@ -53,7 +56,13 @@ func TestPasswordGate(t *testing.T) {
 	if w := f.do("GET", "http://app.test/admin", "", func(r *http.Request) { r.SetBasicAuth("alice", "correct horse") }); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("locked out but let in: %d", w.Code)
 	}
-	if events := drain(t, f); len(events) != 1 || events[0].Category != "Password guessing" {
+	// One event, or two if the test crossed into a new minute.
+	events := drain(t, f)
+	maxEvents := 1
+	if time.Now().Unix()/60 != start {
+		maxEvents = 2
+	}
+	if len(events) < 1 || len(events) > maxEvents || events[0].Category != "Password guessing" {
 		t.Fatalf("events %+v", events)
 	}
 }

@@ -40,11 +40,11 @@ func TestRedirects(t *testing.T) {
 }
 
 func TestRedirectsAfterAccessChecks(t *testing.T) {
-	f := setup(t, config.Site{Domain: "shop.test", Mode: config.ModeBlock, RateLimit: 10,
+	f := setup(t, config.Site{Domain: "limited-redirect.test", Mode: config.ModeBlock, RateLimit: 10,
 		Redirects: []config.Redirect{{From: "/old", To: "/new"}}})
 	codes := map[int]int{}
 	for range 15 {
-		codes[f.do("GET", "http://shop.test/old", "", nil).Code]++
+		codes[f.do("GET", "http://limited-redirect.test/old", "", nil).Code]++
 	}
 	if codes[http.StatusMovedPermanently] != 10 || codes[http.StatusTooManyRequests] != 5 {
 		t.Fatalf("codes %v", codes)
