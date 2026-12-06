@@ -24,6 +24,7 @@ const ACTIONS = {
   'access.ban': ['Banned an address', 'ban', 'bad'],
   'settings.request_log': ['Changed request log', 'activity', ''],
   'settings.block_page': ['Changed block page', 'fileWarn', ''],
+  'settings.error_page': ['Changed error page', 'fileWarn', ''],
   'settings.challenge': ['Changed visitor check', 'shield', ''],
   'settings.bans': ['Changed automatic bans', 'ban', ''],
   'settings.under_attack': ['Under attack mode', 'shield', 'warn'],

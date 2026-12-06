@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"html/template"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"github.com/hostwall/hostwall/internal/config"
 	"github.com/hostwall/hostwall/internal/storage"
 )
 
@@ -35,6 +37,9 @@ footer{margin-top:20px;font-size:12px;color:var(--muted)}
 </main></body></html>`))
 
 type page struct {
+	// Kind names the page for custom error pages (config.PageBlocked, ...);
+	// "" can't be replaced.
+	Kind      string
 	Status    int
 	Title     string
 	Message   string
@@ -57,6 +62,13 @@ func writePage(w http.ResponseWriter, r *http.Request, p page) {
 		return
 	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
+	if custom := customPage(w, p); custom != "" {
+		w.WriteHeader(p.Status)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write([]byte(custom))
+		}
+		return
+	}
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
 	w.WriteHeader(p.Status)
 	if r.Method != http.MethodHead {
@@ -64,10 +76,25 @@ func writePage(w http.ResponseWriter, r *http.Request, p page) {
 	}
 }
 
+// customPage returns the site's own HTML for p, with {{request_id}} and
+// {{status}} filled in, or "".
+func customPage(w http.ResponseWriter, p page) string {
+	sw, ok := w.(*statusWriter)
+	if !ok || p.Kind == "" || sw.pages == nil {
+		return ""
+	}
+	html := sw.pages[p.Kind]
+	if html == "" {
+		return ""
+	}
+	return strings.NewReplacer("{{request_id}}", template.HTMLEscapeString(p.RequestID),
+		"{{status}}", strconv.Itoa(p.Status)).Replace(html)
+}
+
 // blockedPage is the page for a blocked request, with the site's custom
 // text where set.
 func blockedPage(status int, requestID string, custom storage.BlockPage) page {
-	p := page{Status: status, Title: storage.DefaultBlockPage.Title, Message: storage.DefaultBlockPage.Message, RequestID: requestID, Color: "#d1242f"}
+	p := page{Kind: config.PageBlocked, Status: status, Title: storage.DefaultBlockPage.Title, Message: storage.DefaultBlockPage.Message, RequestID: requestID, Color: "#d1242f"}
 	if custom.Title != "" {
 		p.Title = custom.Title
 	}
@@ -86,6 +113,7 @@ func blockedPage(status int, requestID string, custom storage.BlockPage) page {
 
 func rateLimitedPage(requestID string, custom storage.BlockPage) page {
 	p := blockedPage(http.StatusTooManyRequests, requestID, custom)
+	p.Kind = config.PageRateLimited
 	p.Title = "Too many requests"
 	p.Message = "You're sending requests faster than this website allows. Please wait a minute and try again."
 	p.Color = "#b45309"
@@ -93,19 +121,19 @@ func rateLimitedPage(requestID string, custom storage.BlockPage) page {
 }
 
 func tooLargePage(requestID string) page {
-	return page{Status: http.StatusRequestEntityTooLarge, Title: "Request too large",
+	return page{Kind: config.PageTooLarge, Status: http.StatusRequestEntityTooLarge, Title: "Request too large",
 		Message:   "What you sent is bigger than this website accepts.",
 		RequestID: requestID, Color: "#b45309"}
 }
 
 func unavailablePage(requestID string) page {
-	return page{Status: http.StatusBadGateway, Title: "Website unavailable",
+	return page{Kind: config.PageUnavailable, Status: http.StatusBadGateway, Title: "Website unavailable",
 		Message:   "The website isn't responding right now. Please try again in a moment.",
 		RequestID: requestID, Color: "#b45309"}
 }
 
 func failClosedPage(requestID string) page {
-	return page{Status: http.StatusServiceUnavailable, Title: "Temporarily unavailable",
+	return page{Kind: config.PageError, Status: http.StatusServiceUnavailable, Title: "Temporarily unavailable",
 		Message:   "The request couldn't be checked by the website's security system, so it wasn't sent. Please try again.",
 		RequestID: requestID, Color: "#b45309"}
 }

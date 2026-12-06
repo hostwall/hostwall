@@ -449,6 +449,10 @@ type Site struct {
 	// CORS lets web pages on other sites call this one; nil leaves CORS
 	// to the app.
 	CORS *CORS `yaml:"cors,omitempty" json:"cors,omitempty"`
+	// ErrorPages replace HostWall's own pages with your HTML files: page
+	// kind ("blocked", "unavailable", ...) -> path, relative to the config
+	// file. Pages can also be set in the dashboard.
+	ErrorPages map[string]string `yaml:"error_pages,omitempty" json:"error_pages,omitempty"`
 	// RequestHeaders and ResponseHeaders change headers on the way to the
 	// app and back: "Name: value" sets a header, "-Name" removes it.
 	RequestHeaders  []string `yaml:"request_headers,omitempty" json:"request_headers"`
@@ -1067,6 +1071,9 @@ func validateProxyFields(s *Site) error {
 		return err
 	}
 	if err := validateCORS(s.CORS); err != nil {
+		return err
+	}
+	if err := validateErrorPages(s.ErrorPages); err != nil {
 		return err
 	}
 	if hc := s.HealthCheck; hc != nil {

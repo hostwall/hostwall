@@ -158,6 +158,8 @@ func New(o Options) *Server {
 	priv("DELETE /api/settings/bans", s.handleBanReset)
 	priv("GET /api/settings/block-page", s.handleBlockPage)
 	priv("PUT /api/settings/block-page", s.handleBlockPageSave)
+	priv("GET /api/settings/error-pages", s.handleErrorPages)
+	priv("PUT /api/settings/error-pages", s.handleErrorPageSave)
 	priv("GET /api/system", s.handleSystem)
 	pub("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API endpoint")

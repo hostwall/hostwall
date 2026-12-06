@@ -27,13 +27,14 @@ import (
 
 // Site is a configured site ready to serve.
 type Site struct {
-	Config    config.Site
-	TLS       bool // served over HTTPS, with an automatic certificate or your own
-	upstreams []*url.URL
-	health    []*upstream // per upstream; nil without a Health tracker
-	redirects *redirects
-	next      atomic.Uint64
-	proxy     *httputil.ReverseProxy
+	Config     config.Site
+	TLS        bool // served over HTTPS, with an automatic certificate or your own
+	upstreams  []*url.URL
+	health     []*upstream // per upstream; nil without a Health tracker
+	redirects  *redirects
+	errorPages map[string]string // kind -> HTML
+	next       atomic.Uint64
+	proxy      *httputil.ReverseProxy
 
 	maxBody     int64
 	reqHeaders  []config.HeaderRule
@@ -94,6 +95,9 @@ type TableOptions struct {
 	// Health tracks which app addresses answer; nil sends traffic to every
 	// address regardless.
 	Health *Health
+	// ErrorPages are custom error pages: site domain -> page kind -> HTML,
+	// already merged from the config file and the dashboard.
+	ErrorPages map[string]map[string]string
 	// CustomCertHosts are the hostnames (lower case) that your own
 	// certificates cover, for sites with tls: custom.
 	CustomCertHosts map[string]bool
@@ -136,6 +140,7 @@ func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 		}
 		s.gate = newPasswordGate(sc.Password)
 		s.redirects = compileRedirects(sc.Redirects)
+		s.errorPages = o.ErrorPages[sc.Domain]
 		transport := transportFor(o.Transport, sc)
 		if o.Health != nil {
 			s.health = o.Health.track(sc, s.upstreams, transport)
@@ -273,7 +278,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sw := &statusWriter{ResponseWriter: w}
+	sw := &statusWriter{ResponseWriter: w, pages: site.errorPages}
 	st := &reqState{id: newRequestID(), clientIP: ClientIP(r, t.trusted), proto: forwardedProto(r, t.trusted)}
 	st.outcome.Site = site.Config.Domain
 	if h.rec != nil && site.Config.LogRequestsOn() {
@@ -687,6 +692,7 @@ func applySecurityHeaders(resp *http.Response, preset string) {
 // http.ResponseController reach Flush and Hijack (WebSockets).
 type statusWriter struct {
 	http.ResponseWriter
+	pages  map[string]string // the site's custom error pages: kind -> HTML
 	status int
 	bytes  int64
 }

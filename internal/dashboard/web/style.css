@@ -1362,3 +1362,7 @@ mark.hit { background: var(--mark-bg); color: var(--mark-text); border-radius: 3
 .upstream-line .text-red { flex-shrink: 1; }
 .hc-body { padding-left: var(--s6); }
 @media (max-width: 640px) { .hc-body { padding-left: 0; } }
+
+/* Custom error pages: HTML editor and sandboxed preview. */
+.ep-html { font-size: 12px; min-height: 220px; }
+.ep-frame { display: block; width: 100%; height: 360px; border: 0; background: #fff; }

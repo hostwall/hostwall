@@ -96,7 +96,8 @@ export async function renderSettings(main, ctx, { signOut }) {
         bansCard(ctx),
         securityCard(ctx),
         passwordCard())),
-    blockPageCard(ctx));
+    blockPageCard(ctx),
+    errorPagesCard(ctx));
 
   try {
     const sys = await api('/api/system');
@@ -488,6 +489,120 @@ function blockPageCard(ctx) {
       render(data.pages || {}, data.defaults || {}, names);
     } catch (err) {
       if (ctx.alive) card.replaceChildren(h('h2', { class: 'h-sm' }, 'Block page'), errorBox(err, load));
+    }
+  }
+  load();
+  return card;
+}
+
+/**
+ * errorPagesCard replaces HostWall's own pages (blocked, too many
+ * requests, website unavailable, ...) with your HTML, for all sites or
+ * one site, with a preview in a sandboxed frame (no scripts).
+ */
+function errorPagesCard(ctx) {
+  const card = h('section', { class: 'card card-pad', id: 'error-pages' }, h('h2', { class: 'h-sm' }, 'Error pages'), skeleton('lines', 4));
+  let scope = '';
+  let kind = 'blocked';
+  const render = (data, names) => {
+    const pages = data.pages || {};
+    const files = data.files || {};
+    const kinds = data.kinds || [];
+    const err = formError();
+    const siteSel = h('select', { class: 'select' },
+      h('option', { value: '' }, 'All sites'),
+      names.map((n) => h('option', { value: n, selected: n === scope }, n)));
+    const kindSel = h('select', { class: 'select' }, kinds.map((k) => h('option', { value: k.kind, selected: k.kind === kind }, `${k.label} (${k.status})`)));
+    const html = h('textarea', { rows: '12', class: 'mono ep-html', spellcheck: 'false', placeholder: '<!DOCTYPE html>\n<html>\n<head><title>Back soon</title></head>\n<body>\n  <h1>We’ll be right back</h1>\n  <p>Reference: {{request_id}}</p>\n</body>\n</html>' });
+    const fromFile = h('input', { type: 'file', accept: '.html,.htm,text/html', hidden: true });
+    fromFile.addEventListener('change', async () => {
+      const f = fromFile.files?.[0];
+      if (!f) return;
+      if (f.size > 256 * 1024) { toast('Keep the page under 256 KB', 'error'); return; }
+      html.value = await f.text();
+      fromFile.value = '';
+      preview();
+    });
+    const barHost = h('span');
+    const frame = h('iframe', { class: 'ep-frame', sandbox: '', title: 'Preview of the page', referrerpolicy: 'no-referrer' });
+    const kindNote = h('p', { class: 'muted small' });
+    const status = h('p', { class: 'small' });
+    const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Save');
+    const reset = h('button', { class: 'btn btn-ghost', type: 'button' }, 'Use the built-in page');
+    const info = () => kinds.find((k) => k.kind === kind) || {};
+    const preview = () => {
+      const k = info();
+      frame.srcdoc = html.value.trim()
+        ? html.value.replaceAll('{{request_id}}', 'a1b2c3d4e5f6').replaceAll('{{status}}', String(k.status || ''))
+        : '<!DOCTYPE html><p style="font:14px system-ui;color:#5d6470;padding:16px">The built-in page is used. Paste your HTML to see it here.</p>';
+    };
+    const fill = () => {
+      const k = info();
+      html.value = pages[scope]?.[kind] || '';
+      barHost.textContent = `https://${scope || names[0] || 'example.com'}/…`;
+      kindNote.textContent = k.text || '';
+      const file = scope ? files[scope]?.[kind] : '';
+      const all = !scope ? '' : pages['']?.[kind] ? 'the all-sites page from here' : '';
+      const used = pages[scope]?.[kind] ? 'this page'
+        : file ? `${file} from the config file` : all || 'the built-in page';
+      status.replaceChildren(h('span', { class: 'muted' }, scope ? `${scope} shows ` : 'Sites without their own page show '), h('strong', null, used), h('span', { class: 'muted' }, '.'));
+      reset.hidden = !pages[scope]?.[kind];
+      showFormError(err, null);
+      preview();
+    };
+    html.addEventListener('input', preview);
+    siteSel.addEventListener('change', () => { scope = siteSel.value; fill(); });
+    kindSel.addEventListener('change', () => { kind = kindSel.value; fill(); });
+    const put = (btn, body, msg) => busy(btn, async () => {
+      showFormError(err, null);
+      try {
+        await api('/api/settings/error-pages', { method: 'PUT', body: { site: scope, kind, ...body } });
+        toast(msg, 'success');
+        load();
+      } catch (ex) { showFormError(err, ex); }
+    });
+    reset.addEventListener('click', async () => {
+      const ok = await confirmDialog({ title: 'Use the built-in page?', text: 'Your HTML for this page is removed.', confirm: 'Use built-in page' });
+      if (ok) put(reset, { html: '' }, 'Back to the built-in page');
+    });
+    const form = h('form', {
+      class: 'form',
+      onSubmit: (e) => {
+        e.preventDefault();
+        if (!html.value.trim()) return showFormError(err, 'Paste your HTML first, or use the built-in page.');
+        put(save, { html: html.value }, 'Error page saved');
+      },
+    },
+    h('div', { class: 'form-row' }, field('Applies to', siteSel), field('Page', kindSel)),
+    kindNote,
+    h('div', { class: 'field' },
+      h('div', { class: 'cert-label' }, h('span', { class: 'label' }, 'Your HTML'),
+        h('span', null, fromFile, h('button', { type: 'button', class: 'btn btn-sm', onClick: () => fromFile.click() }, icon('upload', { size: 14 }), 'Choose file'))),
+      html,
+      h('div', { class: 'hint' }, 'A whole page, up to 256 KB. {{request_id}} is replaced by the reference visitors can give you, {{status}} by the status code. Put styles and images inline: the page is shown when the request doesn’t reach your app. API clients asking for JSON still get JSON.')),
+    status,
+    err,
+    h('div', { class: 'form-actions' }, reset, save));
+    const custom = Object.values(pages).reduce((n, p) => n + Object.keys(p).length, 0) + Object.values(files).reduce((n, p) => n + Object.keys(p).length, 0);
+    card.replaceChildren(
+      h('div', { class: 'card-title-row' }, h('h2', { class: 'h-sm' }, 'Error pages'),
+        custom ? h('span', { class: 'badge badge-ok' }, h('span', { class: 'badge-dot' }), `${custom} customised`) : h('span', { class: 'badge badge-off' }, 'Built-in')),
+      h('p', { class: 'muted small' }, 'Replace HostWall’s own pages with yours, to match your site. The most specific page wins: one for the site, then one from the config file, then one for all sites. Your HTML replaces the block page text above.'),
+      h('div', { class: 'bp-grid' },
+        form,
+        h('div', null,
+          h('div', { class: 'eyebrow bp-label' }, 'Preview'),
+          h('div', { class: 'bp-preview' }, h('div', { class: 'bp-bar' }, h('i'), h('i'), h('i'), barHost), frame))));
+    fill();
+  };
+  async function load() {
+    try {
+      const [data, names] = await Promise.all([api('/api/settings/error-pages'), siteNames(true).catch(() => [])]);
+      if (!ctx.alive) return;
+      if (scope && !names.includes(scope)) scope = '';
+      render(data, names);
+    } catch (err) {
+      if (ctx.alive) card.replaceChildren(h('h2', { class: 'h-sm' }, 'Error pages'), errorBox(err, load));
     }
   }
   load();

@@ -214,6 +214,10 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	if err != nil {
 		return nil, err
 	}
+	errorPages, err := s.errorPages(ctx, cfg, sites)
+	if err != nil {
+		return nil, err
+	}
 	ownHosts := make(map[string]bool, len(own))
 	for h := range own {
 		ownHosts[h] = true
@@ -223,7 +227,7 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 		Transport: s.transport, Recorder: s.rec, Log: s.log,
 		AccessRules: access, BlockPages: pages, Lookups: s.lookups(access), Challenger: challenger,
 		UnderAttackUntil: attackUntil, OnFlood: s.floodStarted, Bots: s.botVerifier(), Banner: s.banLimits(ctx, cfg),
-		CustomCertHosts: ownHosts, Health: s.health,
+		CustomCertHosts: ownHosts, Health: s.health, ErrorPages: errorPages,
 	})
 	if err != nil {
 		return nil, err

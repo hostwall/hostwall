@@ -328,6 +328,7 @@ sites:
 | `timeout` | seconds | `0` (no limit) | How long to wait for your app to start answering, `0` to `3600`. After that the visitor gets a `502` "Website unavailable" page. Long downloads and WebSockets are not cut off once the answer has started. |
 | `max_body` | size | `""` (no limit) | The largest request body accepted, such as `10MB`. Bigger requests get a `413` "Request too large" page and never reach your app. At least `1KB`. This is separate from `server.body_inspect_limit`, which only limits how much of the body the WAF reads. |
 | `load_balance` | `round_robin`, `ip_hash` | `round_robin` | How requests are shared between several upstreams. `round_robin` takes turns. `ip_hash` always sends the same visitor (IP address) to the same upstream, for apps that keep sessions in memory. |
+| `error_pages` | map | none | Your own HTML files in place of HostWall's pages (blocked, too many requests, website unavailable, ...). See [Error pages](#error-pages). |
 | `cors` | map | none | Let web pages on other sites call this one from the browser. See [CORS](#cors). |
 | `redirects` | list | none | Send visitors from one address to another before the request reaches your app. See [Redirects](#redirects). |
 | `health_check` | map | none | Ask each upstream for a page now and then (`path`, and `interval` in seconds, default 10) and send no traffic to one that stops answering. See [Health checks and failover](#health-checks-and-failover). |
@@ -520,6 +521,33 @@ sites:
 - A site that isn't allowed gets no `Access-Control-*` headers, and the browser stops the call.
 
 `cors` is a proxy setting: dashboard sites change it on the site page (**Let other websites call this site**), config-file sites in the file.
+
+## Error pages
+
+HostWall shows its own pages when it answers instead of your app. Replace them with your own HTML to match your site:
+
+| Page | Status | Shown when |
+| --- | --- | --- |
+| `blocked` | 403 | An attack rule, access rule, bot rule or ban stops the request. |
+| `rate_limited` | 429 | The visitor goes over a rate limit. |
+| `unavailable` | 502 | Your app isn't answering, or took longer than `timeout`. |
+| `too_large` | 413 | An upload goes over `max_body`. |
+| `error` | 503 | Inspection failed and the site has `fail: closed`. |
+
+```yaml
+sites:
+  - domain: shop.example.com
+    upstream: localhost:3000
+    error_pages:
+      blocked: pages/blocked.html       # relative to the config file
+      unavailable: pages/maintenance.html
+```
+
+- Each file is a whole HTML page, up to 256 KB. `{{request_id}}` is replaced by the reference visitors can give you (search for it on the Attacks page), and `{{status}}` by the status code.
+- Put styles and images inline (`<style>`, `data:` images) or load them from another host: the page is shown when the request doesn't reach your app.
+- API clients that ask for JSON (`Accept: application/json`) still get HostWall's JSON answer.
+- Files are read at startup and on reload; if one can't be read, the reload fails and the running configuration stays.
+- In the dashboard, **Settings → Error pages** sets pages for all sites or one site, with a preview. The most specific page wins: one set for the site in the dashboard, then the config file's, then one set for all sites, then the built-in page (with your [block page text](./dashboard.md)).
 
 ## Password gate
 
