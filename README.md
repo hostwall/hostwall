@@ -138,13 +138,6 @@ HostWall is free and will stay free, with no paid edition. Sponsorship pays for 
 
 [Become a sponsor](https://github.com/sponsors/ckgiri)
 
-## Family
-
-HostWall is part of a family of open projects:
-
-- [cloud-ip-ranges](https://github.com/ip-ranges/cloud-ip-ranges): IP ranges of cloud and hosting providers.
-- [ai-bot-guard](https://github.com/ai-bot-guard/ai-bot-guard): AI bot control as middleware for Node.js apps.
-
 ## License
 
 Open source and free. See [LICENSE](./LICENSE).

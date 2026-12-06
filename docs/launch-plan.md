@@ -42,7 +42,7 @@ Star counts are ambitious targets, not predictions.
 ### Launch day
 1. Publish the release and changelog.
 2. Post to **r/selfhosted** as "I built …" with the demo animation, honest status (early, monitor mode recommended), and what's next. Ask for feedback, not stars.
-3. Share on X / LinkedIn / Mastodon; post in your existing project communities (ai-bot-guard and cloud-ip-ranges READMEs link to HostWall).
+3. Share on X / LinkedIn / Mastodon; post in your existing project communities.
 4. Stay online for the day and **reply to every comment** within an hour.
 
 ### First two weeks after
