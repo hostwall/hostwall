@@ -1,15 +1,22 @@
 // Package tlsmgr obtains and renews HTTPS certificates automatically with
-// ACME (Let's Encrypt by default), using certmagic.
+// ACME (Let's Encrypt by default), using certmagic, and serves your own
+// certificates for sites that bring one.
 package tlsmgr
 
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/caddyserver/certmagic"
@@ -26,6 +33,8 @@ type Status struct {
 	Issuer  string    `json:"issuer,omitempty"`
 	Error   string    `json:"error,omitempty"`
 	Updated time.Time `json:"updated,omitzero"`
+	// Custom is set for your own certificate, which HostWall doesn't renew.
+	Custom bool `json:"custom,omitempty"`
 }
 
 // Manager manages certificates for site hostnames.
@@ -38,6 +47,9 @@ type Manager struct {
 	mu      sync.Mutex
 	managed map[string]bool
 	status  map[string]*Status
+
+	// custom maps a hostname (lower case) to your own certificate.
+	custom atomic.Pointer[map[string]*tls.Certificate]
 }
 
 // New creates a manager storing certificates under dataDir/certs.
@@ -74,6 +86,19 @@ func New(dataDir string, tc config.TLS, log *slog.Logger) *Manager {
 func (m *Manager) Manage(ctx context.Context, domains []string) {
 	var fresh []string
 	m.mu.Lock()
+	want := make(map[string]bool, len(domains))
+	for _, d := range domains {
+		want[d] = true
+	}
+	// Hostnames that left (a deleted site, or one now on its own
+	// certificate or off) are no longer reported. A certificate already
+	// in the cache stays there until it expires or HostWall restarts.
+	for d := range m.managed {
+		if !want[d] {
+			delete(m.managed, d)
+			delete(m.status, d)
+		}
+	}
 	for _, d := range domains {
 		if !m.managed[d] {
 			m.managed[d] = true
@@ -92,9 +117,33 @@ func (m *Manager) Manage(ctx context.Context, domains []string) {
 	}
 }
 
+// SetCustom replaces your own certificates: hostname -> certificate, with
+// the parsed leaf set. They are served before any automatic one.
+func (m *Manager) SetCustom(certs map[string]*tls.Certificate) {
+	c := make(map[string]*tls.Certificate, len(certs))
+	for h, cert := range certs {
+		c[strings.ToLower(h)] = cert
+	}
+	m.custom.Store(&c)
+}
+
+func (m *Manager) customFor(host string) *tls.Certificate {
+	if p := m.custom.Load(); p != nil {
+		return (*p)[strings.ToLower(strings.TrimSuffix(host, "."))]
+	}
+	return nil
+}
+
 // TLSConfig returns the TLS configuration for the HTTPS listener.
 func (m *Manager) TLSConfig() *tls.Config {
 	tc := m.cfg.TLSConfig()
+	auto := tc.GetCertificate
+	tc.GetCertificate = func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if c := m.customFor(hello.ServerName); c != nil {
+			return c, nil
+		}
+		return auto(hello)
+	}
 	tc.NextProtos = append([]string{"h2", "http/1.1"}, tc.NextProtos...)
 	tc.MinVersion = tls.VersionTLS12
 	return tc
@@ -108,6 +157,13 @@ func (m *Manager) HTTPChallengeHandler(next http.Handler) http.Handler {
 
 // Status returns the certificate state for a hostname.
 func (m *Manager) Status(domain string) Status {
+	if c := m.customFor(domain); c != nil && c.Leaf != nil {
+		s := Status{Domain: domain, State: "valid", Expires: c.Leaf.NotAfter, Issuer: c.Leaf.Issuer.CommonName, Custom: true}
+		if time.Now().After(c.Leaf.NotAfter) {
+			s.State, s.Error = "error", "your certificate has expired; upload a new one"
+		}
+		return s
+	}
 	m.mu.Lock()
 	st, ok := m.status[domain]
 	var s Status
@@ -130,7 +186,8 @@ func (m *Manager) Status(domain string) Status {
 	return s
 }
 
-// All returns the status of every managed hostname.
+// All returns the status of every hostname with an automatic certificate
+// or your own.
 func (m *Manager) All() []Status {
 	m.mu.Lock()
 	names := make([]string, 0, len(m.managed))
@@ -138,6 +195,13 @@ func (m *Manager) All() []Status {
 		names = append(names, d)
 	}
 	m.mu.Unlock()
+	if p := m.custom.Load(); p != nil {
+		for d := range *p {
+			if !slices.Contains(names, d) {
+				names = append(names, d)
+			}
+		}
+	}
 	sort.Strings(names)
 	out := make([]Status, 0, len(names))
 	for _, d := range names {
@@ -174,4 +238,33 @@ func (m *Manager) onEvent(_ context.Context, event string, data map[string]any) 
 		m.log.Warn("certificate failed", "domain", id, "err", st.Error)
 	}
 	return nil
+}
+
+// ParsePair reads a PEM certificate (with any intermediates) and its
+// private key, and checks that they belong together.
+func ParsePair(certPEM, keyPEM []byte) (*tls.Certificate, error) {
+	c, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case strings.Contains(msg, "private key does not match"):
+			return nil, errors.New("the private key doesn't belong to this certificate")
+		case strings.Contains(msg, "failed to find any PEM data in certificate"):
+			return nil, errors.New("the certificate isn't in PEM form (it should start with -----BEGIN CERTIFICATE-----)")
+		case strings.Contains(msg, "failed to find any PEM data in key"), strings.Contains(msg, "failed to find PEM block with type ending in \"PRIVATE KEY\""):
+			return nil, errors.New("the private key isn't in PEM form (it should start with -----BEGIN ... PRIVATE KEY-----)")
+		}
+		return nil, fmt.Errorf("certificate and key: %v", err)
+	}
+	if c.Leaf == nil {
+		if c.Leaf, err = x509.ParseCertificate(c.Certificate[0]); err != nil {
+			return nil, err
+		}
+	}
+	return &c, nil
+}
+
+// Covers reports whether a certificate is valid for host.
+func Covers(c *tls.Certificate, host string) bool {
+	return c != nil && c.Leaf != nil && c.Leaf.VerifyHostname(host) == nil
 }

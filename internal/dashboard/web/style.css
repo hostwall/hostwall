@@ -1347,3 +1347,12 @@ mark.hit { background: var(--mark-bg); color: var(--mark-text); border-radius: 3
 .pw-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: var(--s2); align-items: center; }
 .pw-body { display: grid; gap: var(--s3); padding-left: var(--s6); }
 @media (max-width: 640px) { .pw-body { padding-left: 0; } .pw-row { grid-template-columns: minmax(0, 1fr) auto; } .pw-row input[type=password] { grid-column: 1; } .pw-row .icon-btn { grid-row: 1 / span 2; grid-column: 2; } }
+
+/* Own certificate for a site: details, PEM inputs. */
+.cert-box { display: grid; gap: var(--s3); }
+.cert-box > .btn { justify-self: start; }
+.cert-inputs { display: grid; gap: var(--s3); }
+.cert-label { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); margin-bottom: 6px; }
+.cert-label .label { margin: 0; }
+.cert-pem { font-size: 12px; min-height: 96px; }
+.cert-props .prop { grid-template-columns: 110px minmax(0, 1fr); }

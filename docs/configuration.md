@@ -182,7 +182,7 @@ A site gets a certificate when **all** of these are true:
 - the site's `tls` is `auto` (the default);
 - the hostname is a public name: it contains a dot, isn't an IP address or wildcard, and doesn't end in `.localhost`, `.local`, `.test`, `.internal`, `.lan`, `.home.arpa`, `.example`, `.invalid`, `.intranet` or `.corp`.
 
-Sites that don't meet these conditions are served over plain HTTP, without a redirect.
+Sites that don't meet these conditions are served over plain HTTP, without a redirect. A site with `tls: custom` uses your own certificate instead and isn't limited to public names: see [Using your own certificate](./https.md#using-your-own-certificate).
 
 Wildcard certificates and the DNS challenge are planned for v0.2.
 
@@ -310,7 +310,8 @@ sites:
 | `mode` | `monitor`, `block`, `off` | `defaults.mode` | See [Modes](#modes). |
 | `paranoia` | `1` to `4` | `defaults.paranoia` | See [Paranoia levels](#paranoia-levels). |
 | `fail` | `open`, `closed` | `defaults.fail` | See [Fail open or closed](#fail-open-or-closed). |
-| `tls` | `auto`, `off` | `auto` | `auto`: get a certificate and redirect HTTP to HTTPS. `off`: plain HTTP only, for example behind another proxy that handles TLS. |
+| `tls` | `auto`, `custom`, `off` | `auto` | `auto`: get a certificate from Let's Encrypt and redirect HTTP to HTTPS. `custom`: use your own certificate (from `cert` and `key`, or uploaded in the dashboard) and redirect the names it covers. `off`: plain HTTP only, for example behind another proxy that handles TLS. |
+| `cert`, `key` | paths | none | Your own certificate (PEM, with intermediates) and its private key, for `tls: custom`; setting them implies it. Relative to the config file. Read at startup and on reload. See [Using your own certificate](./https.md#using-your-own-certificate). |
 | `headers` | `basic`, `strict`, `off` | `defaults.headers` | See [Security header presets](#security-header-presets). |
 | `compress` | bool | `defaults.compress` | See [Compression](#compression). |
 | `skip_paths` | list of paths | `[]` | Paths passed to your app **without inspection**, such as a health check or a webhook from a service you trust. A path matches itself and everything below it: `/healthz` matches `/healthz` and `/healthz/deep` but not `/healthzX`. The request path is normalised first, so `/healthz/../admin` is still inspected. At most 50 paths; `/` isn't allowed (use `mode: off`). |

@@ -43,7 +43,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | --- | --- | --- | --- | --- |
 | Automatic Let's Encrypt (HTTP challenge) | ✅ | ✅ | ➖ | Phase 1, zero config |
 | DNS challenge and wildcard certificates | ? | ✅ | ➖ | Phase 2 |
-| Custom certificates | ✅ | ✅ | ✅ | Phase 2 |
+| Custom certificates | ✅ | ✅ | ✅ | ✅ Per site, from files or the dashboard |
 | Security headers (HSTS, CSP, frame options, cookie flags) | ? | ✅ | ➖ | Phase 1 presets |
 | CORS | ? | ✅ | ➖ | Phase 2 |
 | Mutual TLS (client certificates) | ? | ✅ | ? | Phase 3 |

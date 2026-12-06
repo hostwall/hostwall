@@ -167,6 +167,7 @@ function modeSwitch(st, reload) {
 }
 
 function httpsState(st) {
+  if (!st.https && st.tls === 'custom' && st.certificate && !st.certificate.covers.length) return h('span', { class: 'text-amber' }, 'Waiting for your certificate');
   if (!st.https) return h('span', { class: 'muted' }, st.tls === 'off' ? 'Off' : 'Not available (HTTPS listener off)');
   const certs = st.certs || [];
   if (!certs.length) return h('span', { class: 'muted' }, 'Automatic');
@@ -176,7 +177,7 @@ function httpsState(st) {
 export function certLine(c) {
   const host = h('span', { class: 'mono' }, c.domain);
   switch (c.state) {
-    case 'valid': return [h('span', { class: 'dot dot-ok', 'aria-hidden': 'true' }), host, h('span', { class: 'muted' }, ` · valid until ${dateOnly(c.expires)}`)];
+    case 'valid': return [h('span', { class: 'dot dot-ok', 'aria-hidden': 'true' }), host, h('span', { class: 'muted' }, ` · ${c.custom ? 'your certificate, ' : ''}valid until ${dateOnly(c.expires)}`)];
     case 'pending': return [h('span', { class: 'dot dot-warn', 'aria-hidden': 'true' }), host, h('span', { class: 'muted' }, ' · certificate pending…')];
     case 'error': return [h('span', { class: 'dot dot-err', 'aria-hidden': 'true' }), host, h('span', { class: 'text-red' }, ` · error: ${c.error || 'unknown'}`)];
     default: return [h('span', { class: 'dot dot-off', 'aria-hidden': 'true' }), host, h('span', { class: 'muted' }, ' · no certificate')];
@@ -363,6 +364,63 @@ function passwordEditor(pw) {
   };
 }
 
+/**
+ * certEditor shows a site's own certificate (tls: custom) and takes a new
+ * one: PEM text pasted or read from files. The private key is never sent
+ * back to the browser. value() returns { cert, key } to save, or null to
+ * keep the saved one.
+ */
+function certEditor(info) {
+  const pem = (placeholder, label) => h('textarea', { rows: '4', placeholder, spellcheck: 'false', class: 'mono cert-pem', 'aria-label': label, autocomplete: 'off' });
+  const cert = pem('-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----', 'Certificate');
+  const key = pem('-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----', 'Private key');
+  const fromFile = (target, label) => {
+    const input = h('input', { type: 'file', accept: '.pem,.crt,.cer,.key,.txt', hidden: true });
+    input.addEventListener('change', async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      if (f.size > 1 << 20) { toast('That file is too large for a certificate', 'error'); return; }
+      target.value = await f.text();
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+      input.value = '';
+    });
+    return h('span', null, input, h('button', { type: 'button', class: 'btn btn-sm', onClick: () => input.click() }, icon('upload', { size: 14 }), label));
+  };
+  const saved = Boolean(info && info.source && !info.error && info.names.length);
+  const soon = (d) => new Date(d) < new Date(Date.now() + 14 * 864e5);
+  const details = (c) => h('dl', { class: 'props cert-props' },
+    h('div', { class: 'prop' }, h('dt', null, 'For'), h('dd', { class: 'mono small' }, c.names.join(', '))),
+    h('div', { class: 'prop' }, h('dt', null, 'Issued by'), h('dd', null, c.issuer || '\u2014')),
+    h('div', { class: 'prop' }, h('dt', null, 'Valid until'), h('dd', { class: soon(c.not_after) ? 'text-red' : '' }, dateOnly(c.not_after))),
+    c.missing.length ? h('div', { class: 'prop' }, h('dt', null, 'Not covered'), h('dd', null, h('span', { class: 'text-amber' }, c.missing.join(', ')), h('span', { class: 'muted small' }, ' \u00b7 these names stay on plain HTTP'))) : null,
+    c.source === 'upload' && c.uploaded_by ? h('div', { class: 'prop' }, h('dt', null, 'Added'), h('dd', { class: 'muted' }, `${dateOnly(c.uploaded_at)} by ${c.uploaded_by}`)) : null);
+  if (info?.source === 'file') {
+    return {
+      el: h('div', { class: 'cert-box' },
+        h('div', { class: 'locked-note' }, icon('fileCode', { size: 16 }), h('span', null, 'Your certificate comes from ', h('span', { class: 'mono' }, info.file),
+          ' in the config file. Replace the file and reload to change it.')),
+        info.error ? h('p', { class: 'text-red small' }, info.error) : details(info)),
+      value: () => null, needsUpload: () => false,
+    };
+  }
+  const inputs = h('div', { class: 'cert-inputs' },
+    h('div', { class: 'field' }, h('div', { class: 'cert-label' }, h('span', { class: 'label' }, 'Certificate'), fromFile(cert, 'Choose file')), cert,
+      h('div', { class: 'hint' }, 'PEM, with the intermediate certificates after yours (often called fullchain.pem).')),
+    h('div', { class: 'field' }, h('div', { class: 'cert-label' }, h('span', { class: 'label' }, 'Private key'), fromFile(key, 'Choose file')), key,
+      h('div', { class: 'hint' }, 'PEM, not protected by a passphrase. It is stored in HostWall\u2019s database and never shown again.')));
+  const replace = h('button', { type: 'button', class: 'btn btn-sm', onClick: () => { inputs.hidden = false; replace.hidden = true; cert.focus(); } }, icon('refresh', { size: 14 }), 'Replace certificate');
+  inputs.hidden = saved;
+  replace.hidden = !saved;
+  return {
+    el: h('div', { class: 'cert-box' },
+      saved ? details(info) : h('p', { class: 'muted small' }, 'Paste your certificate and its private key, or choose the files. HostWall serves it for this site and doesn\u2019t renew it, so replace it before it expires.'),
+      info?.error ? h('p', { class: 'text-red small' }, `The saved certificate can\u2019t be used: ${info.error}`) : null,
+      replace, inputs),
+    value: () => (cert.value.trim() || key.value.trim() ? { cert: cert.value, key: key.value } : null),
+    needsUpload: () => !saved,
+  };
+}
+
 /** presetSelect is a select of presets that keeps a custom current value. */
 function presetSelect(presets, value, disabled) {
   const opts = presets.some(([v]) => String(v) === String(value)) ? presets : [...presets, [value, String(value)]];
@@ -420,8 +478,12 @@ export async function renderSiteEditor(main, ctx, arg) {
   const parHint = h('div', { class: 'hint' }, PARANOIA[v.paranoia]);
   const parValue = h('output', { class: 'range-value mono-num' }, String(v.paranoia));
   paranoia.addEventListener('input', () => { parHint.textContent = PARANOIA[paranoia.value]; parValue.textContent = paranoia.value; });
-  const tls = select('tls', [['auto', "Automatic (Let's Encrypt)"], ['off', 'Off']], v.tls);
+  const tls = select('tls', [['auto', "Let's Encrypt (automatic)"], ['custom', 'Your own certificate'], ['off', 'Off']], v.tls);
   tls.disabled = locked.has('tls');
+  const certs = certEditor(st?.certificate);
+  const syncTLS = () => { certs.el.hidden = tls.value !== 'custom'; };
+  tls.addEventListener('change', syncTLS);
+  syncTLS();
   const skipPaths = h('textarea', { rows: '3', placeholder: '/healthz\n/api/webhooks/stripe', spellcheck: 'false', class: 'mono' });
   skipPaths.value = v.skip_paths.join('\n');
   const logReq = switchRow(v.log_requests, 'Log every request', 'Show this site\'s traffic on the Requests and Analytics pages. Attacks are logged either way.');
@@ -502,6 +564,12 @@ export async function renderSiteEditor(main, ctx, arg) {
       if (body.password && body.password.users.some((u) => !u.name)) return showFormError(err, new Error('Every password user needs a name.'));
       if (body.password && body.password.paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each password path starts with /, e.g. /admin.'));
       if (body.skip_paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each path to skip starts with /, e.g. /healthz.'));
+      if (body.tls === 'custom') {
+        const c = certs.value();
+        if (c && (!c.cert.trim() || !c.key.trim())) return showFormError(err, new Error('Add both your certificate and its private key.'));
+        if (!c && certs.needsUpload()) return showFormError(err, new Error('Add your certificate and its private key, or choose another HTTPS option.'));
+        if (c) body.certificate = c;
+      }
       if (!body.domain) return showFormError(err, new Error('Enter the domain of the site.'));
       if (!body.upstream.length) return showFormError(err, new Error('Enter the address of your app, e.g. localhost:3000.'));
       busy(btn, async () => {
@@ -558,7 +626,8 @@ export async function renderSiteEditor(main, ctx, arg) {
     h('div', { class: 'option-list' }, compress.el),
     h('p', { class: 'muted small' }, 'WebSockets and HTTP/2 work without any setting.')),
   section(5, 'Advanced', 'The defaults suit most sites.',
-    h('div', { class: 'form-row' }, field('HTTPS', tls, locked.has('tls') ? 'Set in the config file.' : ''), field('Security headers', headers)),
+    h('div', { class: 'form-row' }, field('HTTPS', tls, locked.has('tls') ? 'Set in the config file.' : 'Let\u2019s Encrypt gets and renews a free certificate. Choose your own for one you bought or one from your company.'), field('Security headers', headers)),
+    certs.el,
     field('If inspection fails', fail, 'Open keeps your site up if the firewall has a problem; closed is safer but can cause outages.'),
     field('Paths to skip (optional)', skipPaths, 'One per line. Requests to these paths, and anything below them, are passed to your app without inspection. Use for health checks and trusted webhooks.'),
     h('div', { class: 'option-list' }, logReq.el, inspectStatic.el)),
@@ -615,7 +684,7 @@ export async function renderSiteEditor(main, ctx, arg) {
       h('ol', { class: 'editor-steps' },
         h('li', null, 'Point the domain\'s DNS record at this server.'),
         h('li', null, 'Make sure your app is running and answers on the app address.'),
-        h('li', null, 'Run the connection check, then save. HTTPS certificates are requested automatically.'))));
+        h('li', null, 'Run the connection check, then save. HTTPS certificates are requested automatically, unless you bring your own.'))));
   }
 
   clear(main,

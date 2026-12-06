@@ -206,11 +206,20 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	if err != nil {
 		return nil, err
 	}
+	own, err := s.customCerts(ctx, cfg, sites)
+	if err != nil {
+		return nil, err
+	}
+	ownHosts := make(map[string]bool, len(own))
+	for h := range own {
+		ownHosts[h] = true
+	}
 	table, err := proxy.NewTable(sites, proxy.TableOptions{
 		Engine: engine, TrustedProxies: trusted, HTTPSAddr: cfg.Server.HTTPS,
 		Transport: s.transport, Recorder: s.rec, Log: s.log,
 		AccessRules: access, BlockPages: pages, Lookups: s.lookups(access), Challenger: challenger,
 		UnderAttackUntil: attackUntil, OnFlood: s.floodStarted, Bots: s.botVerifier(), Banner: s.banLimits(ctx, cfg),
+		CustomCertHosts: ownHosts,
 	})
 	if err != nil {
 		return nil, err
@@ -220,6 +229,12 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	tlsSites := map[string]bool{}
 	for _, d := range table.TLSDomains() {
 		tlsSites[d] = true
+	}
+	for h := range ownHosts {
+		tlsSites[h] = true
+	}
+	if s.certs != nil {
+		s.certs.SetCustom(own)
 	}
 	siteTLS := map[string]bool{}
 	for _, st := range sites {

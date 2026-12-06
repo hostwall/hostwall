@@ -15,6 +15,7 @@ const ACTIONS = {
   'site.create': ['Added site', 'plus', 'ok'],
   'site.update': ['Changed site', 'edit', ''],
   'site.reset': ['Reset site to the config file', 'refresh', ''],
+  'site.certificate': ['Added an HTTPS certificate', 'lock', ''],
   'site.delete': ['Deleted site', 'trash', 'bad'],
   'exception.create': ['Added exception', 'exceptions', ''],
   'exception.delete': ['Deleted exception', 'trash', 'warn'],

@@ -157,7 +157,9 @@ type siteView struct {
 	FloodUntil *time.Time      `json:"flood_until,omitempty"`
 	HTTPS      bool            `json:"https"`
 	Certs      []tlsmgr.Status `json:"certs"`
-	Stats      storage.Totals  `json:"stats_24h"`
+	// Certificate describes your own certificate, for tls: custom.
+	Certificate *certInfo      `json:"certificate,omitempty"`
+	Stats       storage.Totals `json:"stats_24h"`
 	// Series is hourly traffic over the last 24 hours, for a sparkline.
 	Series []storage.SeriesPoint `json:"series_24h"`
 }
@@ -187,6 +189,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request, _ storage.U
 		v.ResponseHeaders = nonNil(v.ResponseHeaders)
 		v.Series, _ = s.o.DB.StatsSeries(r.Context(), st.Domain, time.Now().Add(-23*time.Hour), time.Hour)
 		v.Series = nonNil(v.Series)
+		v.Certificate = s.siteCertInfo(r.Context(), snap.Config, st)
 		if v.HTTPS && certs != nil {
 			for _, h := range st.Hosts() {
 				v.Certs = append(v.Certs, certs.Status(h))
@@ -221,6 +224,9 @@ type siteInput struct {
 	Password *passwordInput `json:"password"`
 	// password is Password with the passwords hashed, set by the handler.
 	password *config.SitePassword
+	// Certificate is your own certificate, for tls: custom; nil keeps the
+	// one already saved.
+	Certificate *certInput `json:"certificate"`
 
 	HostHeader      string   `json:"host_header"`
 	TLSSkipVerify   bool     `json:"tls_skip_verify"`
@@ -316,6 +322,10 @@ func (s *Server) handleSiteCreate(w http.ResponseWriter, r *http.Request, u stor
 			return
 		}
 	}
+	site.Domain = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(site.Domain)), ".")
+	if !s.applyCert(w, r, u, site, in.Certificate) {
+		return
+	}
 	s.saveSite(w, r, u, site, "")
 }
 
@@ -348,7 +358,13 @@ func (s *Server) handleSiteUpdate(w http.ResponseWriter, r *http.Request, u stor
 		return
 	}
 	if existing.Source != config.SourceDashboard {
+		if !s.applyCert(w, r, u, existing, in.Certificate) {
+			return
+		}
 		s.saveOverride(w, r, u, domain, in)
+		return
+	}
+	if !s.applyCert(w, r, u, in.site(), in.Certificate) {
 		return
 	}
 	s.saveSite(w, r, u, in.site(), domain)
@@ -442,6 +458,9 @@ func (s *Server) handleSiteDelete(w http.ResponseWriter, r *http.Request, u stor
 	if err := s.o.DB.DeleteSite(r.Context(), domain); err != nil {
 		s.internalError(w, "could not delete site", err)
 		return
+	}
+	if err := s.o.DB.DeleteSiteCert(r.Context(), domain); err != nil {
+		s.o.Log.Warn("could not delete the site's certificate", "site", domain, "err", err)
 	}
 	s.audit(r, u.Email, "site.delete", domain, "")
 	s.reloadAndRespond(w, r.Context(), map[string]any{})

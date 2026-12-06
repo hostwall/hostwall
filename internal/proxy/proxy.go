@@ -28,7 +28,7 @@ import (
 // Site is a configured site ready to serve.
 type Site struct {
 	Config    config.Site
-	TLS       bool // served over HTTPS with an automatic certificate
+	TLS       bool // served over HTTPS, with an automatic certificate or your own
 	upstreams []*url.URL
 	next      atomic.Uint64
 	proxy     *httputil.ReverseProxy
@@ -58,6 +58,7 @@ type Table struct {
 	look        Lookups
 	banner      *Banner
 	pages       map[string]storage.BlockPage // custom block pages; "" applies to all sites
+	customHosts map[string]bool              // hostnames your own certificates cover
 }
 
 // TableOptions configure NewTable.
@@ -88,13 +89,17 @@ type TableOptions struct {
 	Bots *bots.Verifier
 	// Banner bans addresses that misbehave; nil turns automatic bans off.
 	Banner *Banner
+	// CustomCertHosts are the hostnames (lower case) that your own
+	// certificates cover, for sites with tls: custom.
+	CustomCertHosts map[string]bool
 }
 
 // NewTable builds a routing table from validated sites.
 func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 	t := &Table{hosts: map[string]*Site{}, engine: o.Engine, trusted: o.TrustedProxies,
 		look: o.Lookups, pages: o.BlockPages, challenge: o.Challenger,
-		attackUntil: o.UnderAttackUntil, onFlood: o.OnFlood, bots: o.Bots, banner: o.Banner}
+		attackUntil: o.UnderAttackUntil, onFlood: o.OnFlood, bots: o.Bots, banner: o.Banner,
+		customHosts: o.CustomCertHosts}
 	t.access.Store(compileAccess(o.AccessRules, time.Now(), o.Lookups))
 	if o.HTTPSAddr != "off" {
 		if _, port, err := net.SplitHostPort(o.HTTPSAddr); err == nil {
@@ -102,7 +107,8 @@ func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 		}
 	}
 	for _, sc := range sites {
-		s := &Site{Config: sc, TLS: t.httpsPort != "" && sc.TLS == "auto" && CanUseACME(sc.Domain)}
+		s := &Site{Config: sc, TLS: t.httpsPort != "" &&
+			(sc.TLS == config.TLSAuto && CanUseACME(sc.Domain) || sc.TLS == config.TLSCustom)}
 		for _, u := range sc.Upstream {
 			pu, err := config.ParseUpstream(u)
 			if err != nil {
@@ -163,11 +169,11 @@ func (t *Table) lookup(host string) *Site {
 	return nil
 }
 
-// TLSDomains returns the hostnames that need certificates.
+// TLSDomains returns the hostnames that need automatic certificates.
 func (t *Table) TLSDomains() []string {
 	var out []string
 	for _, s := range t.sites {
-		if s.TLS {
+		if s.TLS && s.Config.TLS == config.TLSAuto {
 			for _, h := range s.Config.Hosts() {
 				if CanUseACME(h) {
 					out = append(out, h)
@@ -176,6 +182,14 @@ func (t *Table) TLSDomains() []string {
 		}
 	}
 	return out
+}
+
+// hasCert reports whether HTTPS for host has a certificate to serve.
+func (t *Table) hasCert(site *Site, host string) bool {
+	if site.Config.TLS == config.TLSCustom {
+		return t.customHosts[host]
+	}
+	return CanUseACME(host)
 }
 
 // CanUseACME reports whether a public certificate can be issued for host.
@@ -246,8 +260,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		defer func() { h.rec.LogRequest(requestLog(r, host, st, sw, start)) }()
 	}
 
-	// Only redirect hostnames that get a certificate (not wildcard matches).
-	if r.TLS == nil && site.TLS && t.hosts[host] != nil && CanUseACME(host) {
+	// Only redirect hostnames that have a certificate (not wildcard matches).
+	if r.TLS == nil && site.TLS && t.hosts[host] != nil && t.hasCert(site, host) {
 		target := "https://" + host
 		if t.httpsPort != "443" {
 			target += ":" + t.httpsPort

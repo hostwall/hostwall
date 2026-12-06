@@ -74,6 +74,9 @@ func TestLoadRejectsMistakes(t *testing.T) {
 		"bad paranoia":   "sites:\n  - domain: a.com\n    upstream: x:1\n    paranoia: 9\n",
 		"bad proxy":      "server:\n  trusted_proxies: [nonsense]\n",
 		"bad listener":   "server:\n  http: '80'\n",
+		"bad tls":        "sites:\n  - domain: a.com\n    upstream: x:1\n    tls: manual\n",
+		"cert no key":    "sites:\n  - domain: a.com\n    upstream: x:1\n    cert: a.pem\n",
+		"cert with auto": "sites:\n  - domain: a.com\n    upstream: x:1\n    tls: auto\n    cert: a.pem\n    key: a.key\n",
 	}
 	for name, y := range cases {
 		if _, err := Load(writeFile(t, y)); err == nil {
@@ -111,5 +114,18 @@ func TestParseByteSize(t *testing.T) {
 	}
 	if _, err := ParseByteSize("lots"); err == nil || !strings.Contains(err.Error(), "invalid") {
 		t.Error("expected error")
+	}
+}
+
+func TestCustomTLS(t *testing.T) {
+	cfg, err := Load(writeFile(t, "sites:\n  - domain: a.com\n    upstream: x:1\n    cert: certs/a.pem\n    key: certs/a.key\n  - domain: b.com\n    upstream: x:1\n    tls: custom\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Sites[0].TLS != TLSCustom || cfg.Sites[1].TLS != TLSCustom {
+		t.Fatalf("tls = %q, %q", cfg.Sites[0].TLS, cfg.Sites[1].TLS)
+	}
+	if got := cfg.Resolve("certs/a.pem"); got != filepath.Join(filepath.Dir(cfg.Path), "certs/a.pem") {
+		t.Fatalf("Resolve = %s", got)
 	}
 }

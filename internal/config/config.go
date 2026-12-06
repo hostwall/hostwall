@@ -214,6 +214,13 @@ func (c Challenge) Validate() error {
 	return nil
 }
 
+// Site HTTPS settings.
+const (
+	TLSAuto   = "auto"   // a certificate from Let's Encrypt (or the configured ACME CA)
+	TLSCustom = "custom" // your own certificate
+	TLSOff    = "off"
+)
+
 // SitePassword is a password gate (HTTP basic authentication).
 type SitePassword struct {
 	// Paths limits the gate to these paths and everything below them;
@@ -364,10 +371,15 @@ type Site struct {
 	Upstream StringList `yaml:"upstream" json:"upstream"`
 	Mode     string     `yaml:"mode,omitempty" json:"mode"`
 	Paranoia int        `yaml:"paranoia,omitempty" json:"paranoia"`
-	Fail     string     `yaml:"fail,omitempty" json:"fail"`                   // "open" or "closed"
-	TLS      string     `yaml:"tls,omitempty" json:"tls"`                     // "auto" or "off"
-	Headers  string     `yaml:"headers,omitempty" json:"headers"`             // "basic", "strict" or "off"
-	Compress *bool      `yaml:"compress,omitempty" json:"compress,omitempty"` // gzip text responses
+	Fail     string     `yaml:"fail,omitempty" json:"fail"` // "open" or "closed"
+	TLS      string     `yaml:"tls,omitempty" json:"tls"`   // "auto" (Let's Encrypt), "custom" (your own certificate) or "off"
+	// CertFile and KeyFile are your own certificate (PEM, with any
+	// intermediates) and its private key, for tls: custom. Without them, a
+	// certificate uploaded in the dashboard is used.
+	CertFile string `yaml:"cert,omitempty" json:"cert,omitempty"`
+	KeyFile  string `yaml:"key,omitempty" json:"key,omitempty"`
+	Headers  string `yaml:"headers,omitempty" json:"headers"`             // "basic", "strict" or "off"
+	Compress *bool  `yaml:"compress,omitempty" json:"compress,omitempty"` // gzip text responses
 
 	// SkipPaths are path prefixes that are never inspected, e.g. "/healthz".
 	SkipPaths []string `yaml:"skip_paths,omitempty" json:"skip_paths"`
@@ -667,8 +679,12 @@ func (c *Config) Normalize(s *Site) {
 	if s.Headers == "" {
 		s.Headers = c.Defaults.Headers
 	}
+	s.CertFile, s.KeyFile = strings.TrimSpace(s.CertFile), strings.TrimSpace(s.KeyFile)
 	if s.TLS == "" {
-		s.TLS = "auto"
+		s.TLS = TLSAuto
+		if s.CertFile != "" {
+			s.TLS = TLSCustom
+		}
 	}
 	if s.Compress == nil && c.Defaults.Compress != nil {
 		v := *c.Defaults.Compress
@@ -970,8 +986,14 @@ func ValidateSite(s *Site) error {
 			return err
 		}
 	}
-	if s.TLS != "auto" && s.TLS != "off" {
-		return fmt.Errorf("tls must be auto or off, not %q", s.TLS)
+	if s.TLS != TLSAuto && s.TLS != TLSOff && s.TLS != TLSCustom {
+		return fmt.Errorf("tls must be auto, custom or off, not %q", s.TLS)
+	}
+	if (s.CertFile == "") != (s.KeyFile == "") {
+		return errors.New("cert and key go together: set both, or neither to use a certificate uploaded in the dashboard")
+	}
+	if s.CertFile != "" && s.TLS != TLSCustom {
+		return fmt.Errorf("cert and key need tls: custom, not %q", s.TLS)
 	}
 	if len(s.SkipPaths) > 50 {
 		return errors.New("skip_paths can have at most 50 entries")
@@ -1106,4 +1128,13 @@ func ParseUpstream(s string) (*url.URL, error) {
 		return nil, fmt.Errorf("upstream %q must not contain a query, fragment or credentials", raw)
 	}
 	return u, nil
+}
+
+// Resolve returns p, a path from the config file, relative to the file's
+// directory when it isn't absolute.
+func (c *Config) Resolve(p string) string {
+	if p == "" || filepath.IsAbs(p) || c.Path == "" {
+		return p
+	}
+	return filepath.Join(filepath.Dir(c.Path), p)
 }
