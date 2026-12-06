@@ -8,9 +8,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/andybalholm/brotli"
 )
 
-// minCompressSize: smaller bodies gain little from gzip.
+// minCompressSize: smaller bodies gain little from compression.
 const minCompressSize = 1024
 
 var compressibleTypes = map[string]bool{
@@ -33,22 +35,37 @@ var gzipPool = sync.Pool{New: func() any {
 	return w
 }}
 
-// compressResponse gzips the upstream response when the client accepts it
-// and the upstream didn't compress it already.
+// Brotli level 4 compresses better than gzip level 5 at a similar speed,
+// which matters for responses compressed on the fly.
+var brotliPool = sync.Pool{New: func() any { return brotli.NewWriterLevel(io.Discard, 4) }}
+
+// encoder is a pooled compressing writer.
+type encoder interface {
+	io.WriteCloser
+	Reset(io.Writer)
+}
+
+// compressResponse compresses the upstream response with Brotli or gzip
+// when the client accepts it and the upstream didn't compress it already.
 func compressResponse(resp *http.Response, clientAcceptEncoding string) {
-	if !acceptsGzip(clientAcceptEncoding) || !shouldCompress(resp) {
+	encoding := chooseEncoding(clientAcceptEncoding)
+	if encoding == "" || !shouldCompress(resp) {
 		return
+	}
+	pool := &gzipPool
+	if encoding == "br" {
+		pool = &brotliPool
 	}
 	body := resp.Body
 	pr, pw := io.Pipe()
 	go func() {
-		gz := gzipPool.Get().(*gzip.Writer)
-		gz.Reset(pw)
-		_, err := io.Copy(gz, body)
-		if cerr := gz.Close(); err == nil {
+		enc := pool.Get().(encoder)
+		enc.Reset(pw)
+		_, err := io.Copy(enc, body)
+		if cerr := enc.Close(); err == nil {
 			err = cerr
 		}
-		gzipPool.Put(gz)
+		pool.Put(enc)
 		body.Close()
 		pw.CloseWithError(err)
 	}()
@@ -56,7 +73,7 @@ func compressResponse(resp *http.Response, clientAcceptEncoding string) {
 	h := resp.Header
 	h.Del("Content-Length")
 	resp.ContentLength = -1
-	h.Set("Content-Encoding", "gzip")
+	h.Set("Content-Encoding", encoding)
 	h.Add("Vary", "Accept-Encoding")
 	if etag := h.Get("ETag"); etag != "" && !strings.HasPrefix(etag, "W/") {
 		h.Set("ETag", "W/"+etag) // the bytes differ, so the tag is no longer strong
@@ -95,23 +112,46 @@ func shouldCompress(resp *http.Response) bool {
 	return strings.HasPrefix(ct, "text/") || compressibleTypes[ct] || strings.HasSuffix(ct, "+json") || strings.HasSuffix(ct, "+xml")
 }
 
-// acceptsGzip parses Accept-Encoding, honouring q=0.
-func acceptsGzip(ae string) bool {
+// chooseEncoding picks "br" or "gzip" from Accept-Encoding ("" for neither).
+// Brotli wins when both are accepted: it is smaller for text.
+func chooseEncoding(ae string) string {
+	switch {
+	case accepts(ae, "br"):
+		return "br"
+	case accepts(ae, "gzip"):
+		return "gzip"
+	}
+	return ""
+}
+
+// accepts reports whether Accept-Encoding allows enc, honouring q=0. An
+// explicit entry for enc wins over "*".
+func accepts(ae, enc string) bool {
+	star := false
 	for part := range strings.SplitSeq(ae, ",") {
 		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
 		name = strings.ToLower(strings.TrimSpace(name))
-		if name != "gzip" && name != "*" {
+		if name != enc && name != "*" {
 			continue
 		}
-		for p := range strings.SplitSeq(params, ";") {
-			k, v, _ := strings.Cut(strings.TrimSpace(p), "=")
-			if strings.EqualFold(k, "q") {
-				if q, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && q == 0 {
-					return false
-				}
+		ok := !zeroQ(params)
+		if name == enc {
+			return ok
+		}
+		star = ok
+	}
+	return star
+}
+
+// zeroQ reports whether an Accept-Encoding entry's parameters say q=0.
+func zeroQ(params string) bool {
+	for p := range strings.SplitSeq(params, ";") {
+		k, v, _ := strings.Cut(strings.TrimSpace(p), "=")
+		if strings.EqualFold(k, "q") {
+			if q, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && q == 0 {
+				return true
 			}
 		}
-		return true
 	}
 	return false
 }

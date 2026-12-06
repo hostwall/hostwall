@@ -72,7 +72,7 @@ Figures for other products are approximate, from their public docs. HostWall's R
 - 👀 **Monitor mode** by default, then **block** when you're ready. Fail open or fail closed per site.
 - 💬 **"Why was this blocked?"** in plain language for every event, and **"Allow this"** exceptions limited to one field, one path or one site.
 - 🔒 **Automatic HTTPS** with Let's Encrypt and HTTP-to-HTTPS redirects.
-- 🌐 **Reverse proxy** for several sites, with WebSocket, HTTP/2, gzip compression, security header presets, load balancing (round robin or sticky), custom host and request/response headers, timeouts, upload limits, and the real client IP behind Cloudflare and other proxies.
+- 🌐 **Reverse proxy** for several sites, with WebSocket, HTTP/2, Brotli and gzip compression, security header presets, load balancing (round robin or sticky), custom host and request/response headers, timeouts, upload limits, and the real client IP behind Cloudflare and other proxies.
 - 🚦 **Access control:** block IP addresses, ranges and whole countries, always allow trusted addresses, and limit requests per IP address.
 - 🌍 **Geolocation** with a built-in reader and the free DB-IP country database, updated automatically. No visitor data leaves your server.
 - 📊 **Built-in dashboard** with optional 2FA, light and dark themes: overview, **traffic analytics** with a world map, **insights** with one-click fixes, sites, attacks, a request log, access rules, exceptions and an activity log.

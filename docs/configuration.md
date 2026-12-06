@@ -209,7 +209,7 @@ defaults:
 | `paranoia` | `1` to `4` | `1` | See [Paranoia levels](#paranoia-levels). |
 | `fail` | `open`, `closed` | `open` | See [Fail open or closed](#fail-open-or-closed). |
 | `headers` | `basic`, `strict`, `off` | `basic` | See [Security header presets](#security-header-presets). |
-| `compress` | bool | `true` | gzip-compress responses. See [Compression](#compression). |
+| `compress` | bool | `true` | Compress responses with Brotli or gzip. See [Compression](#compression). |
 
 Write these values in lowercase: `open`, not `Open`.
 
@@ -363,9 +363,9 @@ Configure your app to trust these headers from HostWall's address (often `127.0.
 
 ### Compression
 
-With `compress: true` (the default), HostWall gzip-compresses responses when:
+With `compress: true` (the default), HostWall compresses responses with Brotli (or gzip, for clients without Brotli) when:
 
-- the client sends `Accept-Encoding: gzip`;
+- the client sends `Accept-Encoding` with `br` or `gzip` (every current browser sends both; Brotli is used when both are accepted);
 - your app didn't compress the response already;
 - the content is text-like (`text/*`, JSON, JavaScript, XML, SVG, WebAssembly and some fonts);
 - the body is at least 1 KB;
