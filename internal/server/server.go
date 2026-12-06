@@ -47,6 +47,7 @@ type Server struct {
 	rec       *recorder.Recorder
 	geo       *geoip.Manager
 	asn       *geoip.Manager
+	banner    *proxy.Banner
 	certs     *tlsmgr.Manager
 	handler   *proxy.Handler
 	transport *http.Transport
@@ -209,7 +210,7 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 		Engine: engine, TrustedProxies: trusted, HTTPSAddr: cfg.Server.HTTPS,
 		Transport: s.transport, Recorder: s.rec, Log: s.log,
 		AccessRules: access, BlockPages: pages, Lookups: s.lookups(access), Challenger: challenger,
-		UnderAttackUntil: attackUntil, OnFlood: s.floodStarted, Bots: s.botVerifier(),
+		UnderAttackUntil: attackUntil, OnFlood: s.floodStarted, Bots: s.botVerifier(), Banner: s.banLimits(ctx, cfg),
 	})
 	if err != nil {
 		return nil, err
@@ -259,6 +260,69 @@ func (s *Server) challenger(ctx context.Context, cfg *config.Config) (*proxy.Cha
 	return proxy.NewChallenger(key, c), nil
 }
 
+// banLimits returns the shared Banner with the limits from the dashboard,
+// or else the config file.
+func (s *Server) banLimits(ctx context.Context, cfg *config.Config) *proxy.Banner {
+	s.mu.Lock()
+	if s.banner == nil {
+		s.banner = proxy.NewBanner(s.ban)
+	}
+	b := s.banner
+	s.mu.Unlock()
+	limits := config.DefaultBans
+	if cfg.Bans != nil {
+		limits = *cfg.Bans
+	}
+	if saved, err := s.db.BanSettings(ctx); err != nil {
+		s.log.Warn("ignoring unreadable ban settings", "err", err)
+	} else if saved != nil {
+		if err := saved.Validate(); err != nil {
+			s.log.Warn("ignoring invalid ban settings from the dashboard", "err", err)
+		} else {
+			limits = *saved
+		}
+	}
+	b.SetLimits(proxy.BanLimits{Attacks: limits.Attacks, NotFound: limits.NotFound, Window: limits.WindowDuration(), Duration: limits.BanDuration()})
+	return b
+}
+
+// ban blocks an address that went over a ban limit on every site until
+// the given time, records it in the activity log and applies it at once.
+func (s *Server) ban(ip, reason string, until time.Time) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return
+	}
+	addr = addr.Unmap()
+	cidr := netip.PrefixFrom(addr, addr.BitLen()).String()
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+	rules, err := s.db.AccessRules(ctx)
+	if err != nil {
+		s.log.Warn("automatic ban failed", "ip", ip, "err", err)
+		return
+	}
+	now := time.Now()
+	for _, r := range rules {
+		if r.Site == "" && r.CIDR == cidr && !r.Expired(now) {
+			return // someone already decided about this address
+		}
+	}
+	rule := storage.AccessRule{CIDR: cidr, Action: storage.AccessBlock, Note: "Automatic ban: " + reason, CreatedBy: storage.BanCreator, ExpiresAt: &until}
+	if _, err := s.db.SaveAccessRule(ctx, rule); err != nil {
+		s.log.Warn("automatic ban failed", "ip", ip, "err", err)
+		return
+	}
+	_ = s.db.AddAudit(ctx, storage.AuditEntry{Actor: storage.BanCreator, Action: "access.ban", Target: addr.String(),
+		Details: fmt.Sprintf("%s: blocked on all sites until %s", reason, until.UTC().Format("2 Jan 2006 15:04 UTC"))})
+	s.log.Warn("address banned", "ip", addr.String(), "reason", reason, "until", until.Format(time.RFC3339))
+	if rules, err = s.db.AccessRules(ctx); err == nil && s.handler != nil {
+		s.handler.Table().SetAccessRules(rules)
+	}
+}
+
 // botVerifier returns the bot verifier, kept across reloads so its cache
 // of DNS answers survives them.
 func (s *Server) botVerifier() *bots.Verifier {
@@ -277,6 +341,14 @@ func (s *Server) floodStarted(site string, threshold int) {
 	defer cancel()
 	_ = s.db.AddAudit(ctx, storage.AuditEntry{Actor: "HostWall", Action: "site.flood", Target: site,
 		Details: fmt.Sprintf("more than %d requests a second: checking every visitor for %d minutes", threshold, int(proxy.FloodHold.Minutes()))})
+}
+
+// unban lets an address's counts start afresh when its ban is removed.
+func (s *Server) unban(ip string) {
+	s.mu.Lock()
+	b := s.banner
+	s.mu.Unlock()
+	b.Forget(ip)
 }
 
 // lookups returns the country, network and hostname lookups for access
@@ -607,7 +679,7 @@ func (s *Server) listen(cfg *config.Config) ([]*listener, error) {
 	if cfg.Server.Dashboard != "off" {
 		dash := dashboard.New(dashboard.Options{
 			DB: s.db, Backend: s, Log: s.log, Version: s.opts.Version,
-			SecureCookies: *cfg.Server.DashboardTLS, OnPasswordChanged: s.onPasswordChanged,
+			SecureCookies: *cfg.Server.DashboardTLS, OnPasswordChanged: s.onPasswordChanged, OnUnban: s.unban,
 			Geo: s.geo, ASN: s.asn, Live: s.rec.Live,
 		})
 		var tc *tls.Config

@@ -73,7 +73,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 - [x] Verified good bots and AI-crawler controls; fake-bot detection by IP *Verified by reverse and forward DNS; bot lists are HostWall's own.*
 - [x] IP, country, ASN, reverse-DNS, user-agent and URL allow / block / greylist *Greylist is "Check visitors". Own MMDB reader for DB-IP Lite country and ASN databases.*
 - [ ] Threat feeds: cloud-ip-ranges, DNS blocklists, CrowdSec blocklist import
-- [ ] Automatic ban for bad behaviour (many 4xx, scanners)
+- [x] Automatic ban for bad behaviour (many 4xx, scanners) *Attacks and 404s per address within a window; temporary block rules.*
 - [ ] Password gate (basic auth) per site or path
 - [ ] Load balancing with health checks; HTTP/3
 - [ ] DNS challenge and wildcard certificates; custom certificates

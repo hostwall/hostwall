@@ -1,7 +1,7 @@
 // Exceptions and Settings pages.
 import {
   h, clear, api, num, num1, bytes, duration, fullDate, relTime, toDate, skeleton, empty, errorBox, toast, reportError,
-  field, busy, formError, showFormError, confirmDialog, copyButton, openDialog, otpBoxes, passwordInputs, siteNames,
+  field, busy, formError, showFormError, confirmDialog, copyButton, openDialog, otpBoxes, passwordInputs, siteNames, badge,
 } from './lib.js';
 import { icon } from './icons.js';
 import { certLine } from './sites.js';
@@ -93,6 +93,7 @@ export async function renderSettings(main, ctx, { signOut }) {
           h('button', { class: 'btn btn-block', type: 'button', onClick: signOut }, icon('logout', { size: 14 }), 'Sign out')),
         requestLogCard(ctx),
         challengeCard(ctx),
+        bansCard(ctx),
         securityCard(ctx),
         passwordCard())),
     blockPageCard(ctx));
@@ -297,6 +298,72 @@ function challengeCard(ctx) {
   async function load() {
     try {
       const st = await api('/api/settings/challenge');
+      if (ctx.alive) render(st);
+    } catch (err) {
+      if (ctx.alive) card.replaceChildren(h('h2', { class: 'h-sm' }, title), errorBox(err, load));
+    }
+  }
+  load();
+  return card;
+}
+
+const BAN_ATTACKS = [[0, 'Off'], [5, '5 attacks'], [10, '10 attacks'], [20, '20 attacks'], [50, '50 attacks'], [100, '100 attacks']];
+const BAN_NOT_FOUND = [[0, 'Off'], [30, '30 not found'], [50, '50 not found'], [100, '100 not found'], [300, '300 not found']];
+const BAN_WINDOW = [['1m', '1 minute'], ['5m', '5 minutes'], ['10m', '10 minutes'], ['30m', '30 minutes'], ['1h', '1 hour']];
+const BAN_DURATION = [['10m', '10 minutes'], ['1h', '1 hour'], ['6h', '6 hours'], ['24h', '24 hours'], ['168h', '7 days']];
+
+/**
+ * bansCard sets when HostWall bans an address by itself: after many
+ * blocked attacks or many "not found" answers within a time window.
+ */
+function bansCard(ctx) {
+  const title = 'Automatic bans';
+  const card = h('section', { class: 'card card-pad form', id: 'bans' }, h('h2', { class: 'h-sm' }, title), skeleton('lines', 4));
+  const opts = (list, value) => (list.some(([v]) => String(v) === String(value)) ? list : [...list, [value, String(value)]])
+    .map(([v, label]) => h('option', { value: String(v), selected: String(v) === String(value) }, label));
+  const render = (st) => {
+    const err = formError();
+    const attacks = h('select', { class: 'select' }, opts(BAN_ATTACKS, st.attacks));
+    const notFound = h('select', { class: 'select' }, opts(BAN_NOT_FOUND, st.not_found));
+    const windowSel = h('select', { class: 'select' }, opts(BAN_WINDOW, st.window));
+    const duration = h('select', { class: 'select' }, opts(BAN_DURATION, st.duration));
+    const on = st.attacks > 0 || st.not_found > 0;
+    const save = h('button', { class: 'btn btn-primary', type: 'button' }, 'Save');
+    const reset = st.source === 'dashboard' ? h('button', { class: 'btn btn-ghost', type: 'button' }, 'Use config file') : null;
+    save.addEventListener('click', () => busy(save, async () => {
+      showFormError(err, null);
+      try {
+        await api('/api/settings/bans', { method: 'PUT', body: {
+          attacks: Number(attacks.value), not_found: Number(notFound.value), window: windowSel.value, duration: duration.value,
+        } });
+        toast('Automatic bans saved', 'success');
+        load();
+      } catch (ex) { showFormError(err, ex); }
+    }));
+    reset?.addEventListener('click', () => busy(reset, async () => {
+      try {
+        await api('/api/settings/bans', { method: 'DELETE' });
+        toast('Automatic bans now follow the config file', 'success');
+        load();
+      } catch (ex) { showFormError(err, ex); }
+    }));
+    card.replaceChildren(
+      h('div', { class: 'card-title-row' }, h('h2', { class: 'h-sm' }, title), on ? badge('ok', 'On', true) : badge('off', 'Off', true)),
+      h('p', { class: 'muted small' }, 'An address that goes over a limit is blocked on every site for a while. Bans appear on the ',
+        h('a', { class: 'link', href: '#/access' }, 'Access rules'), ' page, where you can remove one early, and on the Activity page. Only sites in block mode count; verified search engines and always-allowed addresses are never banned.'),
+      err,
+      h('div', { class: 'form-row' },
+        field('Ban after', attacks, 'Requests blocked as attacks.'),
+        field('Or after', notFound, 'Pages not found: scanners probing for files get many.')),
+      h('div', { class: 'form-row' },
+        field('Within', windowSel),
+        field('Ban for', duration)),
+      h('p', { class: 'muted small' }, st.source === 'dashboard' ? 'Set here; this overrides the config file.' : 'From the config file (bans).'),
+      h('div', { class: 'form-actions' }, reset, save));
+  };
+  async function load() {
+    try {
+      const st = await api('/api/settings/bans');
       if (ctx.alive) render(st);
     } catch (err) {
       if (ctx.alive) card.replaceChildren(h('h2', { class: 'h-sm' }, title), errorBox(err, load));

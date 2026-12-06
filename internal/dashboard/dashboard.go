@@ -62,6 +62,8 @@ type Options struct {
 	Version           string
 	SecureCookies     bool   // set when the dashboard is served over HTTPS
 	OnPasswordChanged func() // called when a user replaces their password
+	// OnUnban is called with the address when an automatic ban is removed.
+	OnUnban func(ip string)
 	// Geo looks up countries; nil when geolocation is off.
 	Geo *geoip.Manager
 	// ASN looks up networks for ASN rules; nil or off when turned off.
@@ -148,6 +150,9 @@ func New(o Options) *Server {
 	priv("GET /api/settings/challenge", s.handleChallengeSettings)
 	priv("PUT /api/settings/challenge", s.handleChallengeSave)
 	priv("DELETE /api/settings/challenge", s.handleChallengeReset)
+	priv("GET /api/settings/bans", s.handleBanSettings)
+	priv("PUT /api/settings/bans", s.handleBanSave)
+	priv("DELETE /api/settings/bans", s.handleBanReset)
 	priv("GET /api/settings/block-page", s.handleBlockPage)
 	priv("PUT /api/settings/block-page", s.handleBlockPageSave)
 	priv("GET /api/system", s.handleSystem)

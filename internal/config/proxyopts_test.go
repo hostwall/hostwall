@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestProxyOptionValidation(t *testing.T) {
@@ -162,5 +163,31 @@ func TestSiteBots(t *testing.T) {
 	o.Apply(&got)
 	if got.Bots.AICrawlers != "block" || got.Bots.FakeBots != "block" {
 		t.Errorf("applied %+v", got.Bots)
+	}
+}
+
+func TestBans(t *testing.T) {
+	c := Default()
+	c.applyDefaults()
+	if c.Bans == nil || *c.Bans != DefaultBans || c.Bans.Validate() != nil {
+		t.Fatalf("defaults %+v", c.Bans)
+	}
+	// A bans section with a limit left out turns that limit off.
+	c = Default()
+	c.Bans = &Bans{Attacks: 10}
+	c.applyDefaults()
+	if c.Bans.NotFound != 0 || c.Bans.Window != "10m" || c.Bans.Duration != "1h" || c.Bans.WindowDuration() != 10*time.Minute {
+		t.Fatalf("partial %+v", c.Bans)
+	}
+	for _, bad := range []Bans{
+		{Attacks: 2, Window: "10m", Duration: "1h"},
+		{NotFound: 5, Window: "10m", Duration: "1h"},
+		{Attacks: 10, Window: "10s", Duration: "1h"},
+		{Attacks: 10, Window: "10m", Duration: "1000h"},
+		{Attacks: 10, Window: "soon", Duration: "1h"},
+	} {
+		if bad.Validate() == nil {
+			t.Errorf("accepted %+v", bad)
+		}
 	}
 }

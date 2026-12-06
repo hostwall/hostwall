@@ -6,6 +6,7 @@ HostWall works without a config file: the defaults are safe, and you can add sit
 - [`server`](#server): listeners, dashboard, data, trusted proxies, limits
 - [`tls`](#tls): automatic HTTPS
 - [`defaults`](#defaults): values for sites that don't set their own
+- [`challenge`](#challenge) and [`bans`](#bans): visitor checks and automatic bans
 - [`sites`](#sites): the websites and APIs you protect
 - [Modes](#modes), [paranoia levels](#paranoia-levels), [fail open or closed](#fail-open-or-closed), [security header presets](#security-header-presets), [trusted proxies](#trusted-proxies)
 - [File sites and dashboard sites](#file-sites-and-dashboard-sites)
@@ -233,6 +234,37 @@ challenge:
 | `site_key`, `secret_key` | text | | For `turnstile` and `hcaptcha`. Keep the secret key out of version control, or set it in the dashboard instead. |
 
 **Settings → Visitor check** in the dashboard can change all of these. A value saved there takes precedence over the file, and **Use config file** goes back to it.
+
+---
+
+## bans
+
+HostWall bans an address by itself when it misbehaves: it adds a temporary block rule for the address on every site. Bans are on by default.
+
+```yaml
+bans:
+  attacks: 20       # blocked attacks within the window; 0 is off
+  not_found: 100    # "not found" answers within the window; 0 is off
+  window: 10m
+  duration: 1h      # how long a ban lasts
+```
+
+| Key | Values | Default | Notes |
+| --- | --- | --- | --- |
+| `attacks` | `0`, or `3` to `10000` | `20` | Requests from one address blocked as attacks (by the attack rules) within `window`. |
+| `not_found` | `0`, or `10` to `100000` | `100` | Answers of 404 or 410 to one address within `window`: scanners probing for files get many. |
+| `window` | duration, `1m` to `24h` | `10m` | The time the counts cover. |
+| `duration` | duration, `1m` to `720h` | `1h` | How long a ban lasts. |
+
+Without a `bans` section the defaults apply. With one, a limit you leave out is off, so `bans: {attacks: 10}` bans only for attacks. Set both limits to `0` to turn bans off.
+
+- Only sites in **block** mode count. Monitor mode never bans anyone.
+- [Verified search engines](#bots) and always-allowed addresses are never counted, so a crawler following old links isn't banned for its 404s.
+- If an address already has a rule for all sites (say, one you made to check its visitors), HostWall leaves it alone.
+- A ban applies within a second, without reloading anything else. It appears on the Access rules page as **Banned**, with the reason in the note, and on the Activity page as **Banned an address**. Deleting the rule ends the ban early, and the address is counted afresh.
+- Requests from a banned address appear on the Attacks page as **IP on block list**.
+
+**Settings → Automatic bans** in the dashboard can change all of these. A value saved there takes precedence over the file, and **Use config file** goes back to it.
 
 ---
 

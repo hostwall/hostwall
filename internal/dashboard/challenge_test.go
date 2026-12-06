@@ -58,3 +58,27 @@ func TestChallengeAccessRuleAPI(t *testing.T) {
 		t.Fatalf("audit %v", entries)
 	}
 }
+
+func TestBanSettingsAPI(t *testing.T) {
+	c, _, be := signedIn(t)
+	st, body := c.call("GET", "/api/settings/bans", nil)
+	if st != 200 || body["attacks"] != float64(20) || body["source"] != "file" {
+		t.Fatalf("get %d %v", st, body)
+	}
+	if st, body := c.call("PUT", "/api/settings/bans", map[string]any{"attacks": 1, "not_found": 0, "window": "10m", "duration": "1h"}); st != 400 {
+		t.Fatalf("bad limit %d %v", st, body)
+	}
+	st, body = c.call("PUT", "/api/settings/bans", map[string]any{"attacks": 5, "not_found": 0, "window": "5m", "duration": "24h"})
+	if st != 200 || body["attacks"] != float64(5) || body["not_found"] != float64(0) || body["source"] != "dashboard" {
+		t.Fatalf("save %d %v", st, body)
+	}
+	if be.reloads == 0 {
+		t.Fatal("no reload")
+	}
+	if st, _ := c.call("DELETE", "/api/settings/bans", nil); st != 200 {
+		t.Fatalf("reset %d", st)
+	}
+	if _, body = c.call("GET", "/api/settings/bans", nil); body["source"] != "file" {
+		t.Fatalf("after reset %v", body)
+	}
+}

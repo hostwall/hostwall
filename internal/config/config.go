@@ -46,6 +46,9 @@ type Config struct {
 	// Challenge sets how visitors prove they're people when a site or an
 	// access rule asks for a check.
 	Challenge Challenge `yaml:"challenge" json:"challenge"`
+	// Bans block addresses that misbehave for a while. Without a bans
+	// section the defaults apply; with one, a limit left out is off.
+	Bans *Bans `yaml:"bans" json:"bans"`
 
 	// Path is the file the config was loaded from ("" if none).
 	Path string `yaml:"-" json:"path"`
@@ -100,6 +103,69 @@ type Challenge struct {
 }
 
 // Normalize fills in defaults.
+// Bans are the limits for automatic bans. A limit of 0 is off.
+type Bans struct {
+	// Attacks is how many blocked attacks from one address within Window
+	// get it banned.
+	Attacks int `yaml:"attacks" json:"attacks"`
+	// NotFound is how many "not found" (404 or 410) answers to one address
+	// within Window get it banned: scanners probing for files.
+	NotFound int `yaml:"not_found" json:"not_found"`
+	// Window is the time the counts cover, e.g. "10m".
+	Window string `yaml:"window" json:"window"`
+	// Duration is how long a ban lasts, e.g. "1h".
+	Duration string `yaml:"duration" json:"duration"`
+}
+
+// DefaultBans are the limits without a bans section.
+var DefaultBans = Bans{Attacks: 20, NotFound: 100, Window: "10m", Duration: "1h"}
+
+// Normalize fills in the window and duration.
+func (b *Bans) Normalize() {
+	b.Window, b.Duration = strings.TrimSpace(b.Window), strings.TrimSpace(b.Duration)
+	if b.Window == "" {
+		b.Window = DefaultBans.Window
+	}
+	if b.Duration == "" {
+		b.Duration = DefaultBans.Duration
+	}
+}
+
+// WindowDuration returns Window as a duration.
+func (b Bans) WindowDuration() time.Duration {
+	d, err := time.ParseDuration(b.Window)
+	if err != nil || d <= 0 {
+		return 10 * time.Minute
+	}
+	return d
+}
+
+// BanDuration returns Duration as a duration.
+func (b Bans) BanDuration() time.Duration {
+	d, err := time.ParseDuration(b.Duration)
+	if err != nil || d <= 0 {
+		return time.Hour
+	}
+	return d
+}
+
+// Validate checks the limits.
+func (b Bans) Validate() error {
+	if b.Attacks != 0 && (b.Attacks < 3 || b.Attacks > 10000) {
+		return fmt.Errorf("bans.attacks must be 0 (off) or between 3 and 10000, not %d", b.Attacks)
+	}
+	if b.NotFound != 0 && (b.NotFound < 10 || b.NotFound > 100000) {
+		return fmt.Errorf("bans.not_found must be 0 (off) or between 10 and 100000, not %d", b.NotFound)
+	}
+	if d, err := time.ParseDuration(b.Window); err != nil || d < time.Minute || d > 24*time.Hour {
+		return fmt.Errorf("bans.window must be a duration from 1m to 24h, not %q", b.Window)
+	}
+	if d, err := time.ParseDuration(b.Duration); err != nil || d < time.Minute || d > 30*24*time.Hour {
+		return fmt.Errorf("bans.duration must be a duration from 1m to 720h (30 days), not %q", b.Duration)
+	}
+	return nil
+}
+
 func (c *Challenge) Normalize() {
 	c.Provider = lower(c.Provider)
 	if c.Provider == "" {
@@ -461,6 +527,11 @@ func (c *Config) applyDefaults() {
 		s.ASN = "off"
 	}
 	c.Challenge.Normalize()
+	if c.Bans == nil {
+		b := DefaultBans
+		c.Bans = &b
+	}
+	c.Bans.Normalize()
 	d := &c.Defaults
 	d.Mode, d.Fail, d.Headers = lower(d.Mode), lower(d.Fail), lower(d.Headers)
 	if d.Mode == "" {
@@ -747,6 +818,11 @@ func (c *Config) Validate() error {
 	}
 	if err := c.Challenge.Validate(); err != nil {
 		errs = append(errs, err)
+	}
+	if c.Bans != nil {
+		if err := c.Bans.Validate(); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if err := validateSiteFields(c.Defaults); err != nil {
 		errs = append(errs, fmt.Errorf("defaults: %w", err))

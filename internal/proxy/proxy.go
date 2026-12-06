@@ -53,7 +53,9 @@ type Table struct {
 	engine      *waf.Engine
 	trusted     []netip.Prefix
 	httpsPort   string // "" if HTTPS is off; "443" or a custom port
-	access      *accessList
+	access      atomic.Pointer[accessList]
+	look        Lookups
+	banner      *Banner
 	pages       map[string]storage.BlockPage // custom block pages; "" applies to all sites
 }
 
@@ -83,13 +85,16 @@ type TableOptions struct {
 	OnFlood func(site string, threshold int)
 	// Bots verifies search engine crawlers; nil skips verification.
 	Bots *bots.Verifier
+	// Banner bans addresses that misbehave; nil turns automatic bans off.
+	Banner *Banner
 }
 
 // NewTable builds a routing table from validated sites.
 func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 	t := &Table{hosts: map[string]*Site{}, engine: o.Engine, trusted: o.TrustedProxies,
-		access: compileAccess(o.AccessRules, time.Now(), o.Lookups), pages: o.BlockPages, challenge: o.Challenger,
-		attackUntil: o.UnderAttackUntil, onFlood: o.OnFlood, bots: o.Bots}
+		look: o.Lookups, pages: o.BlockPages, challenge: o.Challenger,
+		attackUntil: o.UnderAttackUntil, onFlood: o.OnFlood, bots: o.Bots, banner: o.Banner}
+	t.access.Store(compileAccess(o.AccessRules, time.Now(), o.Lookups))
 	if o.HTTPSAddr != "off" {
 		if _, port, err := net.SplitHostPort(o.HTTPSAddr); err == nil {
 			t.httpsPort = port
@@ -201,6 +206,12 @@ func NewHandler(t *Table, rec *recorder.Recorder, log *slog.Logger) *Handler {
 // Swap installs a new routing table.
 func (h *Handler) Swap(t *Table) { h.table.Store(t) }
 
+// SetAccessRules replaces the table's access rules without rebuilding the
+// rest of it, e.g. after an automatic ban.
+func (t *Table) SetAccessRules(rules []storage.AccessRule) {
+	t.access.Store(compileAccess(rules, time.Now(), t.look))
+}
+
 // Table returns the current routing table.
 func (h *Handler) Table() *Table { return h.table.Load() }
 
@@ -266,7 +277,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Access rules come first: an allowed address skips inspection, a
 	// blocked one is refused (or only recorded in monitor mode).
 	inspect := shouldInspect(site.Config, t.engine != nil, r)
-	rule := t.access.match(site.Config.Domain, accessQuery{ctx: r.Context(), ip: st.clientIP, ua: r.UserAgent(), path: r.URL.Path}, time.Now())
+	rule := t.access.Load().match(site.Config.Domain, accessQuery{ctx: r.Context(), ip: st.clientIP, ua: r.UserAgent(), path: r.URL.Path}, time.Now())
 	if rule != nil && site.Config.Mode == config.ModeOff {
 		rule = nil
 	}
@@ -379,6 +390,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					ev.Action = storage.ActionBlocked
 					ev.Status = v.Status
 					h.rec.Event(ev)
+					if !bot.verified {
+						t.banner.Attack(st.clientIP, now)
+					}
 					writePage(sw, r, blockedPage(v.Status, st.id, t.blockPage(site.Config.Domain)))
 					return
 				}
@@ -390,6 +404,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	site.proxy.ServeHTTP(sw, r.WithContext(contextWith(r, st)))
+	// Scanners probing for files get many "not found" answers. Verified
+	// crawlers and always-allowed addresses aren't counted.
+	if (sw.status == http.StatusNotFound || sw.status == http.StatusGone) && site.Config.Mode == config.ModeBlock &&
+		!bot.verified && (rule == nil || !rule.allow) {
+		t.banner.NotFound(st.clientIP, now)
+	}
 	if st.event != nil {
 		st.event.Status = sw.status
 		h.rec.Event(*st.event)

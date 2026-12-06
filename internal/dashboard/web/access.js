@@ -126,7 +126,8 @@ export async function renderAccess(main, ctx, params) {
       h('td', { 'data-label': 'Matches' }, ruleTarget(r, { copy: k === 'ip' })),
       h('td', { 'data-label': 'Rule' }, r.action === 'allow'
         ? badge('ok', 'Always allow', true)
-        : r.action === 'challenge' ? badge('check', 'Check visitors', true) : badge('block', 'Block', true)),
+        : r.action === 'challenge' ? badge('check', 'Check visitors', true)
+          : r.created_by === 'HostWall' ? h('span', { title: 'Added by an automatic ban' }, badge('block', 'Banned', true)) : badge('block', 'Block', true)),
       h('td', { 'data-label': 'Site' }, r.site ? r.site : h('span', { class: 'scope-all' }, 'all sites')),
       h('td', { 'data-label': 'Expires', class: 'small' }, expires
         ? (r.expired ? h('span', { class: 'muted' }, 'expired') : h('time', { datetime: r.expires_at, title: fullDate(expires) }, untilText(expires)))

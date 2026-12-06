@@ -200,6 +200,11 @@ func (s *Server) handleAccessDelete(w http.ResponseWriter, r *http.Request, u st
 		return
 	}
 	s.audit(r, u.Email, "access.delete", accessTarget(rule), accessText(rule))
+	if rule.CreatedBy == storage.BanCreator && s.o.OnUnban != nil {
+		if p, err := netip.ParsePrefix(rule.CIDR); err == nil && p.IsSingleIP() {
+			s.o.OnUnban(p.Addr().String())
+		}
+	}
 	s.reloadAndRespond(w, r.Context(), map[string]any{})
 }
 
