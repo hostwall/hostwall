@@ -446,6 +446,9 @@ type Site struct {
 	// Redirects send visitors from one address to another before the
 	// request reaches the app.
 	Redirects []Redirect `yaml:"redirects,omitempty" json:"redirects"`
+	// CORS lets web pages on other sites call this one; nil leaves CORS
+	// to the app.
+	CORS *CORS `yaml:"cors,omitempty" json:"cors,omitempty"`
 	// RequestHeaders and ResponseHeaders change headers on the way to the
 	// app and back: "Name: value" sets a header, "-Name" removes it.
 	RequestHeaders  []string `yaml:"request_headers,omitempty" json:"request_headers"`
@@ -729,6 +732,7 @@ func (c *Config) Normalize(s *Site) {
 		s.LoadBalance = LBRoundRobin
 	}
 	s.Redirects = normalizeRedirects(s.Redirects)
+	s.CORS = normalizeCORS(s.CORS)
 	if s.HealthCheck != nil {
 		s.HealthCheck.Path = strings.TrimSpace(s.HealthCheck.Path)
 		if s.HealthCheck.Path == "" {
@@ -1060,6 +1064,9 @@ func validateProxyFields(s *Site) error {
 		return fmt.Errorf("load_balance must be round_robin or ip_hash, not %q", s.LoadBalance)
 	}
 	if err := validateRedirects(s); err != nil {
+		return err
+	}
+	if err := validateCORS(s.CORS); err != nil {
 		return err
 	}
 	if hc := s.HealthCheck; hc != nil {

@@ -38,6 +38,7 @@ func setupWith(t *testing.T, opts func(*TableOptions), sites ...config.Site) *fi
 		f.seen <- r
 		f.body <- string(b)
 		w.Header().Set("X-Powered-By", "PHP/8")
+		w.Header().Set("Access-Control-Allow-Origin", "*") // replaced where a CORS policy applies
 		io.WriteString(w, "hello from upstream")
 	}))
 	t.Cleanup(upstream.Close)

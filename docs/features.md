@@ -45,7 +45,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | DNS challenge and wildcard certificates | ? | ✅ | ➖ | Phase 2 |
 | Custom certificates | ✅ | ✅ | ✅ | ✅ Per site, from files or the dashboard |
 | Security headers (HSTS, CSP, frame options, cookie flags) | ? | ✅ | ➖ | Phase 1 presets |
-| CORS | ? | ✅ | ➖ | Phase 2 |
+| CORS | ? | ✅ | ➖ | ✅ Per site and path, preflights answered by HostWall |
 | Mutual TLS (client certificates) | ? | ✅ | ? | Phase 3 |
 | OpenAPI schema validation | ? | 💰 | 💰 | Phase 4 |
 

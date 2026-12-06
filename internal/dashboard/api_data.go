@@ -188,7 +188,7 @@ func (s *Server) handleSites(w http.ResponseWriter, r *http.Request, _ storage.U
 		v := siteView{Site: st, Editable: st.Source == config.SourceDashboard, Configurable: true, Locked: []string{},
 			HTTPS: snap.TLSSites[st.Domain], Stats: stats[st.Domain], Certs: []tlsmgr.Status{}}
 		if !v.Editable {
-			v.Locked = []string{"domain", "aliases", "upstream", "tls", "host_header", "tls_skip_verify", "timeout", "max_body", "load_balance", "health_check", "redirects", "request_headers", "response_headers"}
+			v.Locked = []string{"domain", "aliases", "upstream", "tls", "host_header", "tls_skip_verify", "timeout", "max_body", "load_balance", "health_check", "redirects", "cors", "request_headers", "response_headers"}
 		}
 		if until, ok := snap.Floods[st.Domain]; ok && until.After(time.Now()) {
 			v.FloodUntil = &until
@@ -248,6 +248,7 @@ type siteInput struct {
 	LoadBalance     string              `json:"load_balance"`
 	HealthCheck     *config.HealthCheck `json:"health_check"`
 	Redirects       []config.Redirect   `json:"redirects"`
+	CORS            *config.CORS        `json:"cors"`
 	RequestHeaders  []string            `json:"request_headers"`
 	ResponseHeaders []string            `json:"response_headers"`
 }
@@ -273,7 +274,7 @@ func (in siteInput) site() config.Site {
 		Fail: in.Fail, TLS: in.TLS, Headers: in.Headers, Compress: in.Compress, SkipPaths: skip,
 		InspectStatic: in.InspectStatic, LogRequests: in.LogRequests, RateLimit: in.RateLimit, RateLimits: in.RateLimits, Challenge: in.Challenge, FloodThreshold: in.FloodThreshold, Bots: in.Bots, Password: in.password,
 		HostHeader: in.HostHeader, TLSSkipVerify: in.TLSSkipVerify, Timeout: in.Timeout, MaxBody: in.MaxBody,
-		LoadBalance: in.LoadBalance, HealthCheck: in.HealthCheck, Redirects: in.Redirects, RequestHeaders: in.RequestHeaders, ResponseHeaders: in.ResponseHeaders,
+		LoadBalance: in.LoadBalance, HealthCheck: in.HealthCheck, Redirects: in.Redirects, CORS: in.CORS, RequestHeaders: in.RequestHeaders, ResponseHeaders: in.ResponseHeaders,
 		Source: config.SourceDashboard}
 }
 

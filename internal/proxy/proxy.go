@@ -258,6 +258,7 @@ type reqState struct {
 	clientIP string
 	proto    string // scheme the client used
 	upstream int    // the app address used, plus one; 0 before it is chosen
+	cors     bool   // the site's CORS policy covers the request
 	outcome  recorder.Outcome
 	event    *storage.Event
 }
@@ -290,6 +291,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r.Header.Del(waf.SiteHeader)
+	st.cors = corsHeaders(site.Config.CORS, sw, r)
 
 	defer func() { h.rec.Request(st.outcome) }()
 
@@ -384,6 +386,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// CORS preflights are answered here: browsers send them without
+	// cookies or passwords, so the checks below would refuse them.
+	if st.cors && isPreflight(r) {
+		answerPreflight(site.Config.CORS, sw, r)
+		return
+	}
 	// Password gate: covered paths need a user name and password.
 	if site.gate != nil && site.Config.Mode != config.ModeOff {
 		switch site.gate.check(r, st.clientIP, now) {
@@ -622,6 +630,9 @@ func newReverseProxy(s *Site, transport http.RoundTripper, rec *recorder.Recorde
 			applyHeaderRules(pr.Out.Header, s.reqHeaders)
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			if st, _ := resp.Request.Context().Value(ctxKey{}).(*reqState); st != nil && st.cors {
+				stripCORS(resp.Header)
+			}
 			applySecurityHeaders(resp, s.Config.Headers)
 			applyHeaderRules(resp.Header, s.respHeaders)
 			if s.Config.CompressOn() && resp.Request != nil {

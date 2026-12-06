@@ -131,6 +131,7 @@ function siteOptions(st) {
   if (st.timeout) opts.push(h('span', { class: 'site-opt' }, `Timeout ${st.timeout} s`));
   if (st.load_balance === 'ip_hash') opts.push(h('span', { class: 'site-opt' }, 'Sticky visitors'));
   if ((st.redirects || []).length) opts.push(h('span', { class: 'site-opt', title: st.redirects.map((x) => `${x.from} \u2192 ${x.to} (${x.status})`).join('\n') }, `${st.redirects.length} ${st.redirects.length === 1 ? 'redirect' : 'redirects'}`));
+  if (st.cors) opts.push(h('span', { class: 'site-opt', title: `CORS for ${st.cors.origins.join(', ')}` }, 'CORS'));
   if (st.health_check) opts.push(h('span', { class: 'site-opt', title: `Asks each app address for ${st.health_check.path} every ${st.health_check.interval} seconds` }, 'Health checks'));
   if (st.host_header) opts.push(h('span', { class: 'site-opt' }, st.host_header === 'upstream' ? 'Host: app address' : `Host: ${st.host_header}`));
   if (st.tls_skip_verify) opts.push(h('span', { class: 'site-opt' }, 'App certificate not verified'));
@@ -207,7 +208,7 @@ function siteBody(st, overrides = {}) {
     paranoia: st.paranoia || 1, fail: st.fail || 'open', tls: st.tls || 'auto', headers: st.headers || 'basic',
     // Always sent, so changing one setting keeps the others (and their overrides).
     compress: st.compress !== false, skip_paths: st.skip_paths || [], inspect_static: !!st.inspect_static, log_requests: st.log_requests !== false,
-    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block', ...(st.bots || {}) }, password: st.password || null, host_header: st.host_header || '', health_check: st.health_check || null, redirects: st.redirects || [], tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
+    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block', ...(st.bots || {}) }, password: st.password || null, host_header: st.host_header || '', health_check: st.health_check || null, redirects: st.redirects || [], cors: st.cors || null, tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
     max_body: st.max_body || '', load_balance: st.load_balance || 'round_robin', request_headers: st.request_headers || [], response_headers: st.response_headers || [],
     ...overrides,
   };
@@ -304,7 +305,7 @@ export const siteHref = (domain) => `#/sites/${encodeURIComponent(domain)}`;
 const NEW_SITE = {
   domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, fail: 'open', tls: 'auto', headers: 'basic',
   compress: true, skip_paths: [], inspect_static: false, log_requests: true,
-  rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block' }, password: null, host_header: '', health_check: null, redirects: [], tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
+  rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block' }, password: null, host_header: '', health_check: null, redirects: [], cors: null, tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
 };
 
 /**
@@ -438,6 +439,47 @@ function certEditor(info) {
   };
 }
 
+/**
+ * corsEditor edits a site's CORS policy: the websites allowed, the paths
+ * it covers, cookies and request headers. Methods, exposed headers and
+ * max age from the config are kept as they are. value() is null when off.
+ */
+function corsEditor(c, disabled) {
+  const on = switchRow(Boolean(c), 'Let other websites call this site (CORS)',
+    'For an API used by a web app on another domain. HostWall answers the browser\u2019s preflight checks and sets the Access-Control headers; your app\u2019s own are replaced on the paths you list.');
+  on.input.disabled = disabled;
+  const lines = (rows, placeholder, value) => {
+    const ta = h('textarea', { rows, placeholder, spellcheck: 'false', class: 'mono', disabled });
+    ta.value = (value || []).join('\n');
+    return ta;
+  };
+  const origins = lines('2', 'https://app.example.com\nhttps://*.example.com', c?.origins);
+  const paths = lines('2', '/api', c?.paths);
+  const headers = h('input', { type: 'text', value: (c?.headers || []).join(', '), placeholder: 'Any the page asks for', spellcheck: 'false', autocomplete: 'off', class: 'mono', disabled });
+  const creds = switchRow(Boolean(c?.credentials), 'Allow cookies and sign-in',
+    'Lets the listed websites send the visitor\u2019s cookies. Only for websites you trust; not possible with *.');
+  creds.input.disabled = disabled;
+  const body = h('div', { class: 'pw-body' },
+    field('Websites allowed', origins, 'One per line, like https://app.example.com. https://*.example.com allows every subdomain; * allows any website.'),
+    field('Paths (optional)', paths, 'One per line, like /api; each covers everything below it. Leave empty for the whole site.'),
+    field('Request headers allowed (optional)', headers, 'Comma separated, like Content-Type, Authorization. Leave empty to allow the ones the page asks for.'),
+    h('div', { class: 'option-list' }, creds.el));
+  const toggle = () => { body.hidden = !on.input.checked; };
+  on.input.addEventListener('change', toggle);
+  toggle();
+  const list = (s, sep) => s.split(sep).map((x) => x.trim()).filter(Boolean);
+  return {
+    el: h('div', { class: 'option-list' }, on.el, body),
+    value: () => (on.input.checked ? {
+      ...(c || {}),
+      origins: list(origins.value, '\n'),
+      paths: list(paths.value, '\n'),
+      headers: list(headers.value, ','),
+      credentials: creds.input.checked,
+    } : null),
+  };
+}
+
 /** parseRedirects reads "from to [status]" lines. */
 function parseRedirects(text) {
   return text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
@@ -566,6 +608,7 @@ export async function renderSiteEditor(main, ctx, arg) {
   reqHeaders.value = v.request_headers.join('\n');
   const redirects = h('textarea', { rows: '3', placeholder: '/old-page /new-page\n/blog/* https://blog.example.com/*\nwww.example.com/* https://example.com/*', spellcheck: 'false', class: 'mono', disabled: locked.has('redirects') });
   redirects.value = v.redirects.map((x) => `${x.from} ${x.to}${x.status && x.status !== 301 ? ` ${x.status}` : ''}`).join('\n');
+  const cors = corsEditor(v.cors, locked.has('cors'));
   const respHeaders = h('textarea', { rows: '3', placeholder: 'Cache-Control: no-store\n-X-Powered-By', spellcheck: 'false', class: 'mono', disabled: locked.has('response_headers') });
   respHeaders.value = v.response_headers.join('\n');
   const check = checkPanel(() => (editing ? v.domain : domain.value.trim()), () => splitList(upstream.value)[0] || '');
@@ -593,6 +636,7 @@ export async function renderSiteEditor(main, ctx, arg) {
         rate_limit: Number(rate.value), rate_limits: pathLimits.value(), challenge: checkAll.input.checked ? 'all' : 'off', flood_threshold: Number(flood.value), bots: { ai_crawlers: aiBots.value, seo_tools: seoBots.value, fake_bots: fakeBots.input.checked ? 'block' : 'allow' }, password: password.value(), timeout: Number(timeout.value), max_body: maxBody.value,
         load_balance: lb.value, tls_skip_verify: !verify.input.checked,
         redirects: parseRedirects(redirects.value),
+        cors: cors.value(),
         health_check: hcOn.input.checked ? { path: hcPath.value.trim(), interval: Number(hcEvery.value) } : null,
         host_header: hostSel.value === 'visitor' ? '' : hostSel.value === 'upstream' ? 'upstream' : hostCustom.value.trim(),
         request_headers: reqHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
@@ -606,6 +650,8 @@ export async function renderSiteEditor(main, ctx, arg) {
       if (body.password && body.password.paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each password path starts with /, e.g. /admin.'));
       const badRedirect = body.redirects.find((x) => !x.to || Number.isNaN(x.status));
       if (badRedirect) return showFormError(err, new Error(`Write each redirect as "from to", with an optional status: ${badRedirect.from}`));
+      if (body.cors && !body.cors.origins.length) return showFormError(err, new Error('List the websites allowed to call this site, or turn CORS off.'));
+      if (body.cors && body.cors.origins.includes('*') && body.cors.credentials) return showFormError(err, new Error('Any website (*) can\u2019t be combined with cookies. List the websites that may send them.'));
       if (body.health_check && !body.health_check.path.startsWith('/')) return showFormError(err, new Error('The health check page starts with /, e.g. /healthz.'));
       if (body.skip_paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each path to skip starts with /, e.g. /healthz.'));
       if (body.tls === 'custom') {
@@ -669,7 +715,7 @@ export async function renderSiteEditor(main, ctx, arg) {
     field('Headers sent to your app (optional)', reqHeaders, lockHint('request_headers', 'One per line. "Name: value" sets a header, "-Name" removes one. X-Forwarded-For, X-Real-IP and X-Request-Id are always sent.')),
     field('Redirects (optional)', redirects, lockHint('redirects', 'One per line: from, to and an optional status (301 permanent by default, or 302, 307, 308). End both with /* to carry the rest of the path. Start from with a hostname to redirect only that name.')),
     field('Headers sent to visitors (optional)', respHeaders, lockHint('response_headers', 'One per line, for example -X-Powered-By to hide what your app runs on.')),
-    h('div', { class: 'option-list' }, compress.el),
+    h('div', { class: 'option-list' }, compress.el, cors.el),
     h('p', { class: 'muted small' }, 'WebSockets and HTTP/2 work without any setting.')),
   section(5, 'Advanced', 'The defaults suit most sites.',
     h('div', { class: 'form-row' }, field('HTTPS', tls, locked.has('tls') ? 'Set in the config file.' : 'Let\u2019s Encrypt gets and renews a free certificate. Choose your own for one you bought or one from your company.'), field('Security headers', headers)),

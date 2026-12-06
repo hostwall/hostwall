@@ -328,6 +328,7 @@ sites:
 | `timeout` | seconds | `0` (no limit) | How long to wait for your app to start answering, `0` to `3600`. After that the visitor gets a `502` "Website unavailable" page. Long downloads and WebSockets are not cut off once the answer has started. |
 | `max_body` | size | `""` (no limit) | The largest request body accepted, such as `10MB`. Bigger requests get a `413` "Request too large" page and never reach your app. At least `1KB`. This is separate from `server.body_inspect_limit`, which only limits how much of the body the WAF reads. |
 | `load_balance` | `round_robin`, `ip_hash` | `round_robin` | How requests are shared between several upstreams. `round_robin` takes turns. `ip_hash` always sends the same visitor (IP address) to the same upstream, for apps that keep sessions in memory. |
+| `cors` | map | none | Let web pages on other sites call this one from the browser. See [CORS](#cors). |
 | `redirects` | list | none | Send visitors from one address to another before the request reaches your app. See [Redirects](#redirects). |
 | `health_check` | map | none | Ask each upstream for a page now and then (`path`, and `interval` in seconds, default 10) and send no traffic to one that stops answering. See [Health checks and failover](#health-checks-and-failover). |
 | `request_headers` | list | `[]` | Headers changed on the way to your app: `"Name: value"` sets a header, `"-Name"` removes one. At most 30. `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade` and other hop-by-hop headers can't be changed. |
@@ -493,6 +494,32 @@ sites:
 - Redirects apply after access rules, rate limits and visitor checks, so a blocked visitor is still blocked. Up to 1,000 per site.
 
 `redirects` is a proxy setting: dashboard sites change it on the site page (one per line: from, to and an optional status), config-file sites in the file.
+
+## CORS
+
+`cors` lets a web page on another site call this one from the browser, for example a single-page app on `app.example.com` that uses an API on `api.example.com`. HostWall answers the browser's preflight checks itself and sets the `Access-Control-*` headers, so your app doesn't need to.
+
+```yaml
+sites:
+  - domain: api.example.com
+    upstream: localhost:8080
+    cors:
+      origins: [https://app.example.com, https://*.example.com]
+      paths: [/api]               # leave out for the whole site
+      credentials: true           # allow cookies and HTTP authentication
+      headers: [Content-Type, Authorization]   # leave out to allow what the page asks for
+      expose: [X-Total-Count]     # response headers the page may read
+      methods: [GET, POST]        # default: GET, HEAD, POST, PUT, PATCH, DELETE
+      max_age: 600                # seconds the browser may remember a preflight
+```
+
+- **origins:** `https://app.example.com` (scheme and hostname, with a port if it isn't the usual one), `https://*.example.com` (every subdomain, not `example.com` itself) or `*` (any site). `*` can't be combined with `credentials`, which would let every website on the internet act as the signed-in visitor.
+- On the paths it covers, HostWall replaces your app's own `Access-Control-*` headers, so the policy is in one place. Elsewhere your app's headers are left alone.
+- Preflight requests (`OPTIONS` with `Access-Control-Request-Method`) are answered with 204 and never reach your app. They're answered after access rules and rate limits, but before the [password gate](#password-gate) and visitor checks, which browsers can't pass in a preflight.
+- HostWall's own pages (blocked, too many requests, website unavailable) carry the headers too, so the page on the other site can read the status instead of getting a CORS error.
+- A site that isn't allowed gets no `Access-Control-*` headers, and the browser stops the call.
+
+`cors` is a proxy setting: dashboard sites change it on the site page (**Let other websites call this site**), config-file sites in the file.
 
 ## Password gate
 

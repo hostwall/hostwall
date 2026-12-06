@@ -75,6 +75,7 @@ func siteChanges(a, b config.Site) string {
 	add("load balancing", a.LoadBalance, b.LoadBalance)
 	add("health check", healthText(a.HealthCheck), healthText(b.HealthCheck))
 	add("redirects", redirectsText(a.Redirects), redirectsText(b.Redirects))
+	add("CORS", corsText(a.CORS), corsText(b.CORS))
 	add("request headers", strings.Join(a.RequestHeaders, "; "), strings.Join(b.RequestHeaders, "; "))
 	add("response headers", strings.Join(a.ResponseHeaders, "; "), strings.Join(b.ResponseHeaders, "; "))
 	if len(out) == 0 {
@@ -107,6 +108,20 @@ func perMinute(n int) string {
 		return "off"
 	}
 	return strconv.Itoa(n) + "/min"
+}
+
+func corsText(c *config.CORS) string {
+	if c == nil {
+		return "off"
+	}
+	s := strings.Join(c.Origins, ", ")
+	if len(c.Paths) > 0 {
+		s += " on " + strings.Join(c.Paths, ", ")
+	}
+	if c.Credentials {
+		s += " with credentials"
+	}
+	return s
 }
 
 func redirectsText(rs []config.Redirect) string {
