@@ -10,7 +10,7 @@ One file to install. Automatic HTTPS. Built-in dashboard. Everything free, with 
 [![CI](https://github.com/hostwall/hostwall/actions/workflows/ci.yml/badge.svg)](https://github.com/hostwall/hostwall/actions/workflows/ci.yml)
 [![Go Report Card](https://goreportcard.com/badge/github.com/hostwall/hostwall)](https://goreportcard.com/report/github.com/hostwall/hostwall)
 [![license](https://img.shields.io/badge/license-open%20source-blue)](./LICENSE)
-[![status](https://img.shields.io/badge/status-v0.2%20early-orange)](./ROADMAP.md)
+[![status](https://img.shields.io/badge/status-v1.0%20stable-green)](./ROADMAP.md)
 [![Discussions](https://img.shields.io/github/discussions/hostwall/hostwall?label=discussions)](https://github.com/hostwall/hostwall/discussions)
 
 [Quick start](#quick-start) · [Docs](#documentation) · [Why HostWall](#why-hostwall) · [Roadmap](./ROADMAP.md) · [Comparison](./docs/comparison.md) · [Contribute](#-get-involved) · [Sponsor](#-sponsors)
@@ -22,7 +22,7 @@ One file to install. Automatic HTTPS. Built-in dashboard. Everything free, with 
 ---
 
 > [!WARNING]
-> **HostWall is at v0.2, an early release.** It works end to end, but it is new and hasn't been audited. Start every site in **monitor mode** (the default), check what it would block, and only then switch to block mode. Feedback is very welcome.
+> **HostWall v1.0 is the first stable release.** It hasn't had an external security audit yet. Start every site in **monitor mode** (the default), check what it would block, and only then switch to block mode. Feedback is very welcome.
 
 ## Quick start
 
@@ -66,7 +66,7 @@ Self-hosted WAFs today are either **heavy** (several containers, a database, a g
 
 Figures for other products are approximate, from their public docs. HostWall's RAM figure is a target. SafeLine and BunkerWeb are mature and have many more features today. See the [full comparison](./docs/comparison.md).
 
-## What's in v0.2
+## What's in v1.0
 
 - 🛡️ **Attack protection** with the OWASP Core Rule Set v4 on [Coraza](https://coraza.io/): SQL injection, XSS, command injection, path traversal, PHP and Java attacks, scanners and protocol abuse. Paranoia levels 1–4 per site.
 - 👀 **Monitor mode** by default, then **block** when you're ready. Fail open or fail closed per site.
@@ -103,16 +103,16 @@ The full docs are at **[www.hostwall.io/docs](https://www.hostwall.io/docs/)**. 
 
 | Phase | Version | Focus |
 | ----- | ------- | ----- |
-| **1. Foundation + MVP** | v0.1 | Proxy, automatic HTTPS, OWASP CRS, monitor mode, dashboard, install script |
-| **2. Protection** | v0.2 | Bots, rate limits, flood protection, access control, load balancing, users |
-| **3. Intelligence** | v0.3 | Semantic engine, public benchmark, CVE patches, SSO, alerts |
-| **4. Scale + v1.0** | v1.0 | Clustering, Kubernetes, plugins, security audit |
+| **1. Foundation + MVP** | v1.0 ✅ | Proxy, automatic HTTPS, OWASP CRS, monitor mode, dashboard, install script |
+| **2. Protection** | v1.0 ✅, rest in v1.1 | Bots, rate limits, flood protection, access control, load balancing, users |
+| **3. Intelligence** | v1.2 | Semantic engine, public benchmark, CVE patches, SSO, alerts |
+| **4. Scale** | v2.0 | Clustering, Kubernetes, plugins, security audit |
 
 Details in [ROADMAP.md](./ROADMAP.md).
 
 ## Building from source
 
-Requires Go 1.26 or newer.
+Requires Go 1.27.4 or newer.
 
 ```sh
 git clone https://github.com/hostwall/hostwall.git

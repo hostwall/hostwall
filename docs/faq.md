@@ -14,7 +14,7 @@
 
 HostWall is a single Go process with a built-in SQLite database, so there are no extra containers or database servers to feed.
 
-Honest numbers for v0.2:
+Honest numbers:
 
 - **Latency:** HostWall adds about 2–3 ms to a clean request on a small VPS. Requests with large forms or JSON bodies take longer, because every field is checked against the rules.
 - **Memory:** the target is under 128 MB for a small site. The compiled OWASP Core Rule Set is the largest part. The **Settings** page shows HostWall's current memory use.
@@ -32,7 +32,7 @@ Under a flood, HostWall drops security *events* (and logs how many) rather than 
 - **Footprint:** SafeLine runs as about 7 Docker containers with PostgreSQL and needs around 1 GB of RAM. HostWall is one binary with a built-in database, and Docker is optional.
 - **Editions:** SafeLine has a paid Pro edition. HostWall has no paid edition.
 - **Platforms:** SafeLine runs on Linux only. HostWall builds for Linux, Windows and macOS.
-- **Today, SafeLine does much more.** It has rate limiting, bot challenges, an auth gate and a waiting room, and its detection is proven in production. HostWall v0.2 has per-IP rate limits and IP and country block lists, but no bot challenges, auth gate or waiting room yet, and its detection is the OWASP Core Rule Set until the semantic engine lands in v0.3.
+- **Features:** both have rate limiting, bot challenges and an auth gate. SafeLine also has a waiting room, and its semantic detection engine is proven in production. HostWall's detection is the OWASP Core Rule Set plus app rule packs, until its own semantic engine lands.
 
 ## How does HostWall compare with BunkerWeb?
 
@@ -41,7 +41,7 @@ Under a flood, HostWall drops security *events* (and logs how many) rather than 
 - **Detection:** both use the OWASP Core Rule Set. BunkerWeb runs it in ModSecurity; HostWall runs it in [Coraza](https://coraza.io/), a Go implementation of the same rule language.
 - **Footprint:** BunkerWeb is usually 3 to 4 services (with Docker recommended) and a database. HostWall is one binary.
 - **Editions:** BunkerWeb has a Pro edition; some features, such as anti-DDoS, load balancing, custom pages and Prometheus metrics, are Pro-only. HostWall has no paid edition, and every feature on its roadmap is free.
-- **Today, BunkerWeb does much more:** rate limiting, bot challenges, country blocking, bad-behavior bans and much more. HostWall v0.2 covers the core (proxy, HTTPS, CRS, monitor mode and a dashboard) plus per-IP rate limits, IP and country blocking and traffic analytics, but not yet bot challenges or bad-behavior bans.
+- **Features:** both cover rate limiting, bot challenges, country blocking and bad-behavior bans. BunkerWeb has more plugins; HostWall adds app rule packs, "why was this blocked?" and one-click exceptions in the dashboard.
 
 ## How does HostWall compare with ModSecurity + nginx?
 
@@ -59,16 +59,16 @@ A detailed table is in [comparison.md](./comparison.md). Figures for other produ
 
 ## Is HostWall production ready?
 
-**Not yet.** HostWall is at **v0.2**, its first public release. It works end to end, and the detection comes from the mature OWASP Core Rule Set, but the code around it is new and hasn't had wide real-world use or a security audit.
+**Yes, with the usual care.** v1.0.0 is HostWall's first stable release: it is meant for production, the detection comes from the mature OWASP Core Rule Set, and upgrades are signed with automatic rollback. The code is new, though, and hasn't had an external security audit yet.
 
 If you try it on a real site:
 
 - **keep the site in monitor mode** for a while and check the Attacks page before switching to block mode;
 - take backups (`hostwall backup`);
 - keep the dashboard on localhost (the default);
-- report anything odd. Early feedback shapes v0.2.
+- report anything odd in [Issues](https://github.com/hostwall/hostwall/issues).
 
-The project aims for a security audit before v1.0.
+An external security audit is planned; see the [roadmap](../ROADMAP.md).
 
 ## What data does HostWall store?
 
@@ -139,9 +139,9 @@ The install script downloads from GitHub. The dashboard loads no external fonts,
 
 From the [roadmap](../ROADMAP.md):
 
-- **v0.2 (Protection):** rate limits and HTTP flood protection, proof-of-work bot challenges, verified good bots and AI-crawler controls, IP, country and ASN rules, password gates, load balancing with health checks, wildcard certificates, users and roles, app rule packs (WordPress, Magento, Laravel, Next.js), and packages for apt, Homebrew, winget and more.
-- **v0.3 (Intelligence):** an open semantic detection engine, a public benchmark, CVE virtual patches, alerts (Slack, Discord, email, webhooks), SSO, S3 backups.
-- **v1.0 (Scale):** clustering with `hostwall join`, Kubernetes, WASM plugins and an external security audit.
+- **v1.1 (Protection, the rest):** threat feeds (cloud ranges, DNS blocklists), HTTP/3, Brotli, wildcard certificates, users and roles, more rule packs (Next.js, APIs), faster checks of large request bodies, and packages for apt, Homebrew, winget and more.
+- **v1.2 (Intelligence):** an open semantic detection engine, a public benchmark, CVE virtual patches, alerts (Slack, Discord, email, webhooks), SSO, S3 backups.
+- **v2.0 (Scale):** clustering with `hostwall join`, Kubernetes, WASM plugins and an external security audit.
 
 Everything on the roadmap is free. There is no paid edition.
 
@@ -153,7 +153,7 @@ Everything on the roadmap is free. There is no paid edition.
 - **Improve the docs**, especially install guides for your platform.
 - **Star the repo** and share it with people who run their own servers.
 
-See [CONTRIBUTING.md](../CONTRIBUTING.md) to get started. Development needs only Go 1.26 or newer.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) to get started. Development needs only Go 1.27.4 or newer.
 
 ### Sponsoring
 

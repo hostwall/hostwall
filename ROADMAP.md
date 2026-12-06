@@ -11,6 +11,8 @@ hostwall is built in **4 phases** over about 12 months. Each phase ends with a r
  All the time: detection research · docs · community · sponsors and grants
 ```
 
+> **Status (2026-12-06):** v1.0.0 is the first stable release. It ships Phase 1 and most of Phase 2. From here, the rest of Phase 2 becomes **v1.1**, Phase 3 becomes **v1.2** and Phase 4 becomes **v2.0**.
+
 The full feature list, with competitor comparison, is in [docs/features.md](./docs/features.md). The launch plan is in [docs/launch-plan.md](./docs/launch-plan.md).
 
 ---
@@ -25,7 +27,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 - [x] Community files: README, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, GOVERNANCE, SUPPORT
 - [x] Issue and PR templates, CI (Linux, Windows, macOS), govulncheck
 - [ ] GitHub org `hostwall`, Discussions, project board, labels
-- [ ] www.hostwall.io landing page and docs (Next.js + Fumadocs in the separate [hostwall/website](https://github.com/hostwall/website) repo; docs content comes from `docs/` here)
+- [ ] www.hostwall.io landing page and docs (Next.js + Fumadocs in the separate [hostwall/hostwall.io](https://github.com/hostwall/hostwall.io) repo; docs content comes from `docs/` here)
 - [ ] Release pipeline: GoReleaser, Ed25519-signed checksums (verified by `hostwall upgrade`), build provenance, multi-arch Docker image on GHCR. *Written and tested in CI snapshots; first tagged release pending.*
 
 ### Engine (weeks 3–6)

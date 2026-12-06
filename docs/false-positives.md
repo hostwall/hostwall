@@ -86,7 +86,7 @@ See [Paranoia levels](./configuration.md#paranoia-levels) for what each level ad
 
 ## Report false positives
 
-Each false positive you report helps every HostWall user, and later it helps build app rule packs (WordPress, Nextcloud and others are planned for v0.2).
+Each false positive you report helps every HostWall user, and improves the app rule packs (WordPress, Magento, Nextcloud and others).
 
 Open a [**False positive or missed attack**](https://github.com/hostwall/hostwall/issues/new?template=false-positive.yml) issue and include:
 

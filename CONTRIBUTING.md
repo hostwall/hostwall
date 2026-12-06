@@ -22,7 +22,7 @@ Please follow the [Code of Conduct](./CODE_OF_CONDUCT.md).
 
 ## Development setup
 
-Requires Go 1.26 or newer. `make` is optional; every target is a plain `go` command.
+Requires Go 1.27.4 or newer. `make` is optional; every target is a plain `go` command.
 
 ```sh
 git clone https://github.com/hostwall/hostwall.git

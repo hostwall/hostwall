@@ -13,7 +13,7 @@ curl -fsSL https://www.hostwall.io/install | sh
 The script detects OS and CPU, downloads the signed binary, verifies its signature, installs a system service and prints:
 
 ```
-✔ hostwall v0.2.0 installed
+✔ hostwall v1.0.0 installed
 ✔ Service started (systemd)
 
 [HostWall] Dashboard:          https://203.0.113.10:9443

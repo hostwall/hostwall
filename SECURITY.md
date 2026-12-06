@@ -4,12 +4,13 @@ hostwall is security software, so we treat reports against it as top priority.
 
 ## Supported versions
 
-hostwall has no stable release yet. Until v1.0, only the latest release gets security fixes.
+The latest minor release gets security fixes. When a new minor release comes out (for example 1.1), the previous one (1.0) still gets fixes for critical issues for 3 months, so you have time to upgrade.
 
 | Version | Supported |
 | --- | --- |
-| latest 0.x | ✅ |
-| older 0.x | ❌ |
+| latest 1.x | ✅ |
+| previous 1.x minor | critical fixes for 3 months |
+| 0.x (development builds) | ❌ |
 
 ## Reporting a vulnerability
 

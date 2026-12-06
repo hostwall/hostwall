@@ -48,14 +48,14 @@ On macOS, or on Linux without systemd, the script stops after step 4 and tells y
 
 | Variable | Example | Effect |
 | --- | --- | --- |
-| `HOSTWALL_VERSION` | `v0.2.0` | Install this version instead of the latest |
+| `HOSTWALL_VERSION` | `v1.0.0` | Install this version instead of the latest |
 | `HOSTWALL_NO_SERVICE` | `1` | Only install the binary; don't create the user, directories or service |
-| `HOSTWALL_BASE_URL` | `https://mirror.example.com/hostwall/v0.2.0` | Download the archive and `checksums.txt` from this URL instead of GitHub (mirrors, CI). Requires `HOSTWALL_VERSION`. |
+| `HOSTWALL_BASE_URL` | `https://mirror.example.com/hostwall/v1.0.0` | Download the archive and `checksums.txt` from this URL instead of GitHub (mirrors, CI). Requires `HOSTWALL_VERSION`. |
 
 Pass them to `sh`, not to `curl`:
 
 ```sh
-curl -fsSL https://www.hostwall.io/install | HOSTWALL_VERSION=v0.2.0 sh
+curl -fsSL https://www.hostwall.io/install | HOSTWALL_VERSION=v1.0.0 sh
 curl -fsSL https://www.hostwall.io/install | HOSTWALL_NO_SERVICE=1 sh
 ```
 
@@ -88,7 +88,7 @@ sudo userdel hostwall
 
 ## Docker
 
-The image is `ghcr.io/hostwall/hostwall`, built for `linux/amd64` and `linux/arm64`. Tags are the release version without the `v` (`0.2.0`), the minor version (`0.2`), and `latest` (stable releases only, not pre-releases).
+The image is `ghcr.io/hostwall/hostwall`, built for `linux/amd64` and `linux/arm64`. Tags are the release version without the `v` (`1.0.0`), the minor version (`1.0`), and `latest` (stable releases only, not pre-releases).
 
 The image is based on distroless and runs as a non-root user (UID `65532`). There is no shell inside it.
 
@@ -194,7 +194,7 @@ docker exec hostwall hostwall site mode example.com block
 1. Download the archive for your platform, the checksum file and its signature from the [releases page](https://github.com/hostwall/hostwall/releases):
 
    ```sh
-   VERSION=v0.2.0
+   VERSION=v1.0.0
    ARCH=amd64     # or arm64
    BASE="https://github.com/hostwall/hostwall/releases/download/$VERSION"
    curl -fLO "$BASE/hostwall_${VERSION#v}_linux_${ARCH}.tar.gz"
@@ -248,7 +248,7 @@ Without systemd (for example Alpine with OpenRC), run `sudo hostwall run` under 
 
 ## Build from source
 
-Requires **Go 1.26 or newer**. No C compiler is needed.
+Requires **Go 1.27.4 or newer**. No C compiler is needed.
 
 ```sh
 git clone https://github.com/hostwall/hostwall.git

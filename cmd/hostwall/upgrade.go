@@ -52,7 +52,7 @@ func cmdUpgrade(args []string, stdout io.Writer) error {
 	var c common
 	fs := newFlags("upgrade", &c)
 	check := fs.Bool("check", false, "only check whether a new version is available")
-	want := fs.String("version", "", "install this version instead of the latest (e.g. v0.2.1)")
+	want := fs.String("version", "", "install this version instead of the latest (e.g. v1.0.1)")
 	yes := fs.Bool("yes", false, "don't ask for confirmation")
 	force := fs.Bool("force", false, "install even if the version is not newer (or this is a development build)")
 	if err := fs.Parse(args); err != nil {

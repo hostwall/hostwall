@@ -186,7 +186,7 @@ A site gets a certificate when **all** of these are true:
 
 Sites that don't meet these conditions are served over plain HTTP, without a redirect. A site with `tls: custom` uses your own certificate instead and isn't limited to public names: see [Using your own certificate](./https.md#using-your-own-certificate).
 
-Wildcard certificates and the DNS challenge are planned for v0.2.
+Wildcard certificates and the DNS challenge are planned for a later release.
 
 ---
 
@@ -711,11 +711,11 @@ The Docker image sets `HOSTWALL_CONFIG=/etc/hostwall/hostwall.yaml`, `HOSTWALL_D
 
 | Variable | Example | Effect |
 | --- | --- | --- |
-| `HOSTWALL_VERSION` | `v0.2.0` | Install this version instead of the latest |
+| `HOSTWALL_VERSION` | `v1.0.0` | Install this version instead of the latest |
 | `HOSTWALL_NO_SERVICE` | `1` | Only install the binary; no user, directories or systemd service |
-| `HOSTWALL_BASE_URL` | `https://mirror.example.com/hostwall/v0.2.0` | Download release files from this URL instead of GitHub. Requires `HOSTWALL_VERSION`. |
+| `HOSTWALL_BASE_URL` | `https://mirror.example.com/hostwall/v1.0.0` | Download release files from this URL instead of GitHub. Requires `HOSTWALL_VERSION`. |
 
-Pass them to `sh`: `curl -fsSL https://www.hostwall.io/install | HOSTWALL_VERSION=v0.2.0 sh`.
+Pass them to `sh`: `curl -fsSL https://www.hostwall.io/install | HOSTWALL_VERSION=v1.0.0 sh`.
 
 ## Full example
 

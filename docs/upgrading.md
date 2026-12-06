@@ -9,12 +9,12 @@ sudo hostwall upgrade --check
 ```
 
 ```
-Installed: v0.2.0
-Available: v0.2.1
-A new version is available: run `sudo hostwall upgrade`. Notes: https://github.com/hostwall/hostwall/releases/tag/v0.2.1
+Installed: v1.0.0
+Available: v1.0.1
+A new version is available: run `sudo hostwall upgrade`. Notes: https://github.com/hostwall/hostwall/releases/tag/v1.0.1
 ```
 
-Read the release notes before upgrading, especially while HostWall is in v0.x.
+Read the release notes before upgrading.
 
 ## Upgrade
 
@@ -39,7 +39,7 @@ Your config, data and certificates aren't touched.
 | Flag | Meaning |
 | --- | --- |
 | `--check` | Only report whether a newer version is available |
-| `--version v0.2.1` | Install a specific version, also to go back to an older one (with `--force`) |
+| `--version v1.0.1` | Install a specific version, also to go back to an older one (with `--force`) |
 | `--yes` | Don't ask for confirmation |
 | `--force` | Install even if the version isn't newer, or to replace a development build |
 
@@ -64,7 +64,7 @@ sudo mv /usr/local/bin/hostwall.old /usr/local/bin/hostwall
 sudo systemctl restart hostwall
 ```
 
-Or install a specific older version: `sudo hostwall upgrade --version v0.2.0 --force`.
+Or install a specific older version: `sudo hostwall upgrade --version v1.0.0 --force`.
 
 ## Verify a release yourself
 

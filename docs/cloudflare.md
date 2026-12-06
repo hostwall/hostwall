@@ -9,7 +9,7 @@ When a proxy sits in front of HostWall, every connection to HostWall comes from 
 - the Attacks page and `hostwall logs` would show Cloudflare IPs;
 - WAF rules that look at the client address would see the wrong one;
 - your app would receive Cloudflare's IP in `X-Forwarded-For` and `X-Real-IP`;
-- rate limits and IP rules (planned for v0.2) would hit Cloudflare instead of the attacker.
+- rate limits, bans and IP rules would hit Cloudflare instead of the attacker.
 
 The proxy sends the visitor's IP in a header, but any client can send that header too. So HostWall only believes it when the connection comes from an address you list in `server.trusted_proxies`. Connections from anywhere else keep their own address, whatever headers they send. That makes it safe to trust Cloudflare even if some traffic reaches your server directly.
 
@@ -24,7 +24,7 @@ server:
   trusted_proxies: [cloudflare]
 ```
 
-HostWall reloads the file within a couple of seconds. `cloudflare` is a built-in list of Cloudflare's published IPv4 and IPv6 ranges ([cloudflare.com/ips](https://www.cloudflare.com/ips/)). It is a snapshot taken for this release; from v0.2 it will update automatically. If Cloudflare adds a range before then, add it yourself as a CIDR next to `cloudflare`.
+HostWall reloads the file within a couple of seconds. `cloudflare` is a built-in list of Cloudflare's published IPv4 and IPv6 ranges ([cloudflare.com/ips](https://www.cloudflare.com/ips/)). It is a snapshot taken for this release; a later release will update it automatically. If Cloudflare adds a range before then, add it yourself as a CIDR next to `cloudflare`.
 
 HostWall then takes the client IP from `X-Forwarded-For` (reading from the right and skipping trusted addresses), falling back to `CF-Connecting-IP`. See [Trusted proxies](./configuration.md#trusted-proxies) for the exact rules.
 

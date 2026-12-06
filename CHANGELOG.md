@@ -4,6 +4,10 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
+First stable release. Everything below and in the development history is included.
+
 ### Added
 
 - **Version and update notice** at the bottom of the sidebar: the running version with a **Latest** link to the newest release, which reads **New vX.Y.Z** when an update is out. The dashboard looks up GitHub's public release list at most twice a day while you use it, sending no version or usage data; `server.update_check: false` turns it off.
@@ -45,7 +49,7 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 - **Dashboard polish:** counts in Overview insights read "1 request", not "1 requests"; tabs on a site's page and in Settings wrap on phones instead of hiding off screen; when the HTTPS listener is off, the site list, a site's page and Settings → Certificates say so instead of showing HTTPS as on or waiting for certificates; requests refused by an access rule show "—" instead of a score of 0 or a time of 0 µs; the status pill in the top bar is shortened on phones; the error page HTML box has a label for screen readers.
 
-## [0.2.0] - 2026-12-05
+## Development history (before 1.0.0, not released separately)
 
 The first public release.
 
@@ -97,5 +101,5 @@ The first public release.
 - `hostwall backup` and `restore` work when run as root against a data directory owned by the service user.
 - On Windows, path-traversal and command-injection rules missed attacks. Coraza's path normalization turned `/` into `\`; hostwall now uses a portable version.
 
-[Unreleased]: https://github.com/hostwall/hostwall/compare/v0.2.0...HEAD
-[0.2.0]: https://github.com/hostwall/hostwall/releases/tag/v0.2.0
+[Unreleased]: https://github.com/hostwall/hostwall/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/hostwall/hostwall/releases/tag/v1.0.0

@@ -86,7 +86,7 @@ Set `tls: "off"` on the site, for example when another proxy or Cloudflare Tunne
 
 ## Not supported yet
 
-- Automatic wildcard certificates and the DNS challenge (planned for v0.2). A wildcard certificate you bring yourself works today.
+- Automatic wildcard certificates and the DNS challenge (planned for a later release). A wildcard certificate you bring yourself works today.
 
 ## When a certificate isn't issued
 
