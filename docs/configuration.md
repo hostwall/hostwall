@@ -328,6 +328,7 @@ sites:
 | `timeout` | seconds | `0` (no limit) | How long to wait for your app to start answering, `0` to `3600`. After that the visitor gets a `502` "Website unavailable" page. Long downloads and WebSockets are not cut off once the answer has started. |
 | `max_body` | size | `""` (no limit) | The largest request body accepted, such as `10MB`. Bigger requests get a `413` "Request too large" page and never reach your app. At least `1KB`. This is separate from `server.body_inspect_limit`, which only limits how much of the body the WAF reads. |
 | `load_balance` | `round_robin`, `ip_hash` | `round_robin` | How requests are shared between several upstreams. `round_robin` takes turns. `ip_hash` always sends the same visitor (IP address) to the same upstream, for apps that keep sessions in memory. |
+| `redirects` | list | none | Send visitors from one address to another before the request reaches your app. See [Redirects](#redirects). |
 | `health_check` | map | none | Ask each upstream for a page now and then (`path`, and `interval` in seconds, default 10) and send no traffic to one that stops answering. See [Health checks and failover](#health-checks-and-failover). |
 | `request_headers` | list | `[]` | Headers changed on the way to your app: `"Name: value"` sets a header, `"-Name"` removes one. At most 30. `Host`, `Content-Length`, `Transfer-Encoding`, `Connection`, `Upgrade` and other hop-by-hop headers can't be changed. |
 | `response_headers` | list | `[]` | The same, on the way back to the visitor, for example `"-X-Powered-By"` to hide what your app runs on. Applied after the [security header preset](#security-header-presets), so a rule here wins. |
@@ -463,6 +464,35 @@ When every upstream is down, requests still go to the usual one, in case it's ba
 The Sites page shows each upstream with a green or red dot and the reason it's down, and the Overview page shows **Needs attention**. The log says `app address is down` and `app address is back up`. Health checks also help with a single upstream: you see that the app is down before your visitors tell you.
 
 `health_check` is a proxy setting: dashboard sites change it on the site page, config-file sites in the file.
+
+## Redirects
+
+`redirects` sends visitors from old addresses to new ones, without your app being involved.
+
+```yaml
+sites:
+  - domain: example.com
+    aliases: [www.example.com]
+    upstream: localhost:3000
+    redirects:
+      - from: /old-page
+        to: /new-page                         # 301 (permanent) by default
+      - from: /blog/*
+        to: https://blog.example.com/*        # carries the rest of the path
+        status: 302
+      - from: www.example.com/*
+        to: https://example.com/*             # www to the bare domain
+```
+
+- **from** is a path (`/old-page`, matched exactly) or a prefix ending in `/*` (`/blog/*` matches everything below `/blog/`). Start it with one of the site's hostnames (`www.example.com/*`) to redirect only that name.
+- **to** is a path on the same site or a full address starting with `https://` or `http://`. A `*` at its end is replaced by what the `*` in `from` matched.
+- **status** is 301 (permanent, the default), 302 (temporary), 307 or 308 (like 302 and 301, but the browser keeps the method and body of a form).
+- The query string is kept (`/old-page?ref=x` goes to `/new-page?ref=x`) unless `to` has its own.
+- When several rules match, the ones for the visitor's hostname win over the others, then an exact path wins over a prefix, then the longest prefix wins.
+- Rules that would send visitors in circles (`/* → /new/*`, or a `to` the same `from` matches) are refused, and so are targets like `//other.site`. What a `*` matched can't change the host of the target.
+- Redirects apply after access rules, rate limits and visitor checks, so a blocked visitor is still blocked. Up to 1,000 per site.
+
+`redirects` is a proxy setting: dashboard sites change it on the site page (one per line: from, to and an optional status), config-file sites in the file.
 
 ## Password gate
 

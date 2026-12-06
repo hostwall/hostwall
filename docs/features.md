@@ -58,7 +58,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | Compression (gzip, Brotli) | ? | ✅ | Phase 1 gzip, Phase 2 Brotli |
 | Load balancing with health checks | ✅ | 💰 | ✅ Passive and active checks, failover |
 | HTTP/3 | ? | ✅ | Phase 2 |
-| Redirects, custom block and error pages | ? | ✅ (custom pages 💰) | Block page text now; the rest Phase 2 |
+| Redirects, custom block and error pages | ? | ✅ (custom pages 💰) | ✅ Redirects and block page text; error pages Phase 2 |
 | Caching | ? | 💰 | Phase 3 |
 | TCP/UDP stream mode | ➖ | ✅ | Phase 4 |
 | PHP-FPM | ➖ | ✅ | Phase 4 |

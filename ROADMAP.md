@@ -77,7 +77,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 - [x] Password gate (basic auth) per site or path
 - [ ] Load balancing with health checks; HTTP/3 *Health checks and failover are done.*
 - [ ] DNS challenge and wildcard certificates; custom certificates *Your own certificates (files or dashboard upload) are done.*
-- [ ] CORS settings; custom block and error pages; redirects; Brotli *Custom block page text (title, message, contact) per site is done.*
+- [ ] CORS settings; custom block and error pages; redirects; Brotli *Custom block page text (title, message, contact) per site and redirects are done.*
 - [ ] Users and roles; audit log of admin actions *Audit log is done.*
 - [ ] Visual rule builder; rule packs: WordPress, Magento, Laravel, Next.js, API
 - [ ] Bots page and access-control pages in the dashboard *Access rules page is done.*

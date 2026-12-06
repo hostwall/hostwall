@@ -74,6 +74,7 @@ func siteChanges(a, b config.Site) string {
 	add("max upload", a.MaxBody, b.MaxBody)
 	add("load balancing", a.LoadBalance, b.LoadBalance)
 	add("health check", healthText(a.HealthCheck), healthText(b.HealthCheck))
+	add("redirects", redirectsText(a.Redirects), redirectsText(b.Redirects))
 	add("request headers", strings.Join(a.RequestHeaders, "; "), strings.Join(b.RequestHeaders, "; "))
 	add("response headers", strings.Join(a.ResponseHeaders, "; "), strings.Join(b.ResponseHeaders, "; "))
 	if len(out) == 0 {
@@ -106,6 +107,16 @@ func perMinute(n int) string {
 		return "off"
 	}
 	return strconv.Itoa(n) + "/min"
+}
+
+func redirectsText(rs []config.Redirect) string {
+	switch len(rs) {
+	case 0:
+		return "none"
+	case 1:
+		return fmt.Sprintf("%s to %s (%d)", rs[0].From, rs[0].To, rs[0].Status)
+	}
+	return fmt.Sprintf("%d redirects", len(rs))
 }
 
 func healthText(hc *config.HealthCheck) string {

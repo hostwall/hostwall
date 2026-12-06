@@ -443,6 +443,9 @@ type Site struct {
 	// no traffic to an address that stops answering. Nil only notices
 	// addresses that refuse connections.
 	HealthCheck *HealthCheck `yaml:"health_check,omitempty" json:"health_check,omitempty"`
+	// Redirects send visitors from one address to another before the
+	// request reaches the app.
+	Redirects []Redirect `yaml:"redirects,omitempty" json:"redirects"`
 	// RequestHeaders and ResponseHeaders change headers on the way to the
 	// app and back: "Name: value" sets a header, "-Name" removes it.
 	RequestHeaders  []string `yaml:"request_headers,omitempty" json:"request_headers"`
@@ -725,6 +728,7 @@ func (c *Config) Normalize(s *Site) {
 	if s.LoadBalance == "" {
 		s.LoadBalance = LBRoundRobin
 	}
+	s.Redirects = normalizeRedirects(s.Redirects)
 	if s.HealthCheck != nil {
 		s.HealthCheck.Path = strings.TrimSpace(s.HealthCheck.Path)
 		if s.HealthCheck.Path == "" {
@@ -1054,6 +1058,9 @@ func validateProxyFields(s *Site) error {
 	}
 	if s.LoadBalance != LBRoundRobin && s.LoadBalance != LBIPHash {
 		return fmt.Errorf("load_balance must be round_robin or ip_hash, not %q", s.LoadBalance)
+	}
+	if err := validateRedirects(s); err != nil {
+		return err
 	}
 	if hc := s.HealthCheck; hc != nil {
 		if !strings.HasPrefix(hc.Path, "/") || strings.ContainsAny(hc.Path, " \t\r\n#") {

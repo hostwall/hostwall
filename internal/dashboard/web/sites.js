@@ -130,6 +130,7 @@ function siteOptions(st) {
   if (st.max_body) opts.push(h('span', { class: 'site-opt' }, `Uploads up to ${st.max_body}`));
   if (st.timeout) opts.push(h('span', { class: 'site-opt' }, `Timeout ${st.timeout} s`));
   if (st.load_balance === 'ip_hash') opts.push(h('span', { class: 'site-opt' }, 'Sticky visitors'));
+  if ((st.redirects || []).length) opts.push(h('span', { class: 'site-opt', title: st.redirects.map((x) => `${x.from} \u2192 ${x.to} (${x.status})`).join('\n') }, `${st.redirects.length} ${st.redirects.length === 1 ? 'redirect' : 'redirects'}`));
   if (st.health_check) opts.push(h('span', { class: 'site-opt', title: `Asks each app address for ${st.health_check.path} every ${st.health_check.interval} seconds` }, 'Health checks'));
   if (st.host_header) opts.push(h('span', { class: 'site-opt' }, st.host_header === 'upstream' ? 'Host: app address' : `Host: ${st.host_header}`));
   if (st.tls_skip_verify) opts.push(h('span', { class: 'site-opt' }, 'App certificate not verified'));
@@ -206,7 +207,7 @@ function siteBody(st, overrides = {}) {
     paranoia: st.paranoia || 1, fail: st.fail || 'open', tls: st.tls || 'auto', headers: st.headers || 'basic',
     // Always sent, so changing one setting keeps the others (and their overrides).
     compress: st.compress !== false, skip_paths: st.skip_paths || [], inspect_static: !!st.inspect_static, log_requests: st.log_requests !== false,
-    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block', ...(st.bots || {}) }, password: st.password || null, host_header: st.host_header || '', health_check: st.health_check || null, tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
+    rate_limit: st.rate_limit || 0, rate_limits: st.rate_limits || [], challenge: st.challenge || 'off', flood_threshold: st.flood_threshold || 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block', ...(st.bots || {}) }, password: st.password || null, host_header: st.host_header || '', health_check: st.health_check || null, redirects: st.redirects || [], tls_skip_verify: !!st.tls_skip_verify, timeout: st.timeout || 0,
     max_body: st.max_body || '', load_balance: st.load_balance || 'round_robin', request_headers: st.request_headers || [], response_headers: st.response_headers || [],
     ...overrides,
   };
@@ -303,7 +304,7 @@ export const siteHref = (domain) => `#/sites/${encodeURIComponent(domain)}`;
 const NEW_SITE = {
   domain: '', aliases: [], upstream: [], mode: 'monitor', paranoia: 1, fail: 'open', tls: 'auto', headers: 'basic',
   compress: true, skip_paths: [], inspect_static: false, log_requests: true,
-  rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block' }, password: null, host_header: '', health_check: null, tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
+  rate_limit: 0, rate_limits: [], challenge: 'off', flood_threshold: 0, bots: { ai_crawlers: 'allow', seo_tools: 'allow', fake_bots: 'block' }, password: null, host_header: '', health_check: null, redirects: [], tls_skip_verify: false, timeout: 0, max_body: '', load_balance: 'round_robin', request_headers: [], response_headers: [],
 };
 
 /**
@@ -437,6 +438,14 @@ function certEditor(info) {
   };
 }
 
+/** parseRedirects reads "from to [status]" lines. */
+function parseRedirects(text) {
+  return text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [from, to, status] = l.split(/\s+/);
+    return { from, to: to || '', status: status ? Number(status) : 301 };
+  });
+}
+
 /** presetSelect is a select of presets that keeps a custom current value. */
 function presetSelect(presets, value, disabled) {
   const opts = presets.some(([v]) => String(v) === String(value)) ? presets : [...presets, [value, String(value)]];
@@ -555,6 +564,8 @@ export async function renderSiteEditor(main, ctx, arg) {
   const maxBody = presetSelect([['', 'No limit'], ['1MB', '1 MB'], ['10MB', '10 MB'], ['50MB', '50 MB'], ['100MB', '100 MB'], ['1GB', '1 GB']], v.max_body, locked.has('max_body'));
   const reqHeaders = h('textarea', { rows: '3', placeholder: 'X-Served-By: hostwall\n-Cookie', spellcheck: 'false', class: 'mono', disabled: locked.has('request_headers') });
   reqHeaders.value = v.request_headers.join('\n');
+  const redirects = h('textarea', { rows: '3', placeholder: '/old-page /new-page\n/blog/* https://blog.example.com/*\nwww.example.com/* https://example.com/*', spellcheck: 'false', class: 'mono', disabled: locked.has('redirects') });
+  redirects.value = v.redirects.map((x) => `${x.from} ${x.to}${x.status && x.status !== 301 ? ` ${x.status}` : ''}`).join('\n');
   const respHeaders = h('textarea', { rows: '3', placeholder: 'Cache-Control: no-store\n-X-Powered-By', spellcheck: 'false', class: 'mono', disabled: locked.has('response_headers') });
   respHeaders.value = v.response_headers.join('\n');
   const check = checkPanel(() => (editing ? v.domain : domain.value.trim()), () => splitList(upstream.value)[0] || '');
@@ -581,6 +592,7 @@ export async function renderSiteEditor(main, ctx, arg) {
         skip_paths: skipPaths.value.split('\n').map((x) => x.trim()).filter(Boolean),
         rate_limit: Number(rate.value), rate_limits: pathLimits.value(), challenge: checkAll.input.checked ? 'all' : 'off', flood_threshold: Number(flood.value), bots: { ai_crawlers: aiBots.value, seo_tools: seoBots.value, fake_bots: fakeBots.input.checked ? 'block' : 'allow' }, password: password.value(), timeout: Number(timeout.value), max_body: maxBody.value,
         load_balance: lb.value, tls_skip_verify: !verify.input.checked,
+        redirects: parseRedirects(redirects.value),
         health_check: hcOn.input.checked ? { path: hcPath.value.trim(), interval: Number(hcEvery.value) } : null,
         host_header: hostSel.value === 'visitor' ? '' : hostSel.value === 'upstream' ? 'upstream' : hostCustom.value.trim(),
         request_headers: reqHeaders.value.split('\n').map((x) => x.trim()).filter(Boolean),
@@ -592,6 +604,8 @@ export async function renderSiteEditor(main, ctx, arg) {
       if (body.password && !body.password.users.length) return showFormError(err, new Error('Add a user to the password, or turn it off.'));
       if (body.password && body.password.users.some((u) => !u.name)) return showFormError(err, new Error('Every password user needs a name.'));
       if (body.password && body.password.paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each password path starts with /, e.g. /admin.'));
+      const badRedirect = body.redirects.find((x) => !x.to || Number.isNaN(x.status));
+      if (badRedirect) return showFormError(err, new Error(`Write each redirect as "from to", with an optional status: ${badRedirect.from}`));
       if (body.health_check && !body.health_check.path.startsWith('/')) return showFormError(err, new Error('The health check page starts with /, e.g. /healthz.'));
       if (body.skip_paths.some((x) => !x.startsWith('/'))) return showFormError(err, new Error('Each path to skip starts with /, e.g. /healthz.'));
       if (body.tls === 'custom') {
@@ -653,6 +667,7 @@ export async function renderSiteEditor(main, ctx, arg) {
       field('App response timeout', timeout, lockHint('timeout', 'How long to wait for your app to start answering. Visitors get "Website unavailable" after that.')),
       field('Largest upload', maxBody, lockHint('max_body', 'Bigger requests get "Request too large" before they reach your app.'))),
     field('Headers sent to your app (optional)', reqHeaders, lockHint('request_headers', 'One per line. "Name: value" sets a header, "-Name" removes one. X-Forwarded-For, X-Real-IP and X-Request-Id are always sent.')),
+    field('Redirects (optional)', redirects, lockHint('redirects', 'One per line: from, to and an optional status (301 permanent by default, or 302, 307, 308). End both with /* to carry the rest of the path. Start from with a hostname to redirect only that name.')),
     field('Headers sent to visitors (optional)', respHeaders, lockHint('response_headers', 'One per line, for example -X-Powered-By to hide what your app runs on.')),
     h('div', { class: 'option-list' }, compress.el),
     h('p', { class: 'muted small' }, 'WebSockets and HTTP/2 work without any setting.')),

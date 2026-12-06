@@ -31,6 +31,7 @@ type Site struct {
 	TLS       bool // served over HTTPS, with an automatic certificate or your own
 	upstreams []*url.URL
 	health    []*upstream // per upstream; nil without a Health tracker
+	redirects *redirects
 	next      atomic.Uint64
 	proxy     *httputil.ReverseProxy
 
@@ -134,6 +135,7 @@ func NewTable(sites []config.Site, o TableOptions) (*Table, error) {
 			s.flood = floodFor(sc.Domain)
 		}
 		s.gate = newPasswordGate(sc.Password)
+		s.redirects = compileRedirects(sc.Redirects)
 		transport := transportFor(o.Transport, sc)
 		if o.Health != nil {
 			s.health = o.Health.track(sc, s.upstreams, transport)
@@ -425,6 +427,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		stripClearCookie(r)
+	}
+	if to, code := site.redirects.target(host, r); to != "" {
+		http.Redirect(sw, r, to, code)
+		return
 	}
 	if inspect {
 		v, done, err := t.engine.Inspect(r, site.Config.Domain, st.clientIP)
