@@ -117,7 +117,7 @@ If you use a config file, consider mounting its **directory** (`./config:/etc/ho
 docker run -d --name hostwall \
   --restart unless-stopped --stop-timeout 30 \
   --log-opt max-size=10m --log-opt max-file=3 \
-  -p 80:80 -p 443:443 \
+  -p 80:80 -p 443:443 -p 443:443/udp \
   -p 127.0.0.1:9443:9443 \
   -v hostwall-data:/var/lib/hostwall \
   ghcr.io/hostwall/hostwall:latest
@@ -144,6 +144,7 @@ services:
     ports:
       - "80:80"
       - "443:443"
+      - "443:443/udp"           # HTTP/3
       - "127.0.0.1:9443:9443"   # dashboard: reach it through an SSH tunnel
     volumes:
       - hostwall-data:/var/lib/hostwall
@@ -298,6 +299,7 @@ HostWall runs on Windows as a Windows service, or in a terminal window for a qui
 
    ```powershell
    New-NetFirewallRule -DisplayName "HostWall" -Direction Inbound -Protocol TCP -LocalPort 80,443 -Action Allow
+   New-NetFirewallRule -DisplayName "HostWall HTTP/3" -Direction Inbound -Protocol UDP -LocalPort 443 -Action Allow
    ```
 
 4. The initial username (`admin`) and password are written to `C:\ProgramData\hostwall\data\initial-admin.txt` (and to the log, or the window with `run`). The dashboard is at https://127.0.0.1:9443.
@@ -345,6 +347,7 @@ With `ufw`:
 sudo ufw allow OpenSSH
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
+sudo ufw allow 443/udp   # HTTP/3
 sudo ufw enable
 ```
 

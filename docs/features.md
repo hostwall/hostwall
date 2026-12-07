@@ -58,7 +58,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | Real client IP behind CDNs and proxies | ✅ | ✅ | Phase 1 (trusts CDN ranges from cloud-ip-ranges) |
 | Compression (gzip, Brotli) | ? | ✅ | Done (Brotli since v1.1) |
 | Load balancing with health checks | ✅ | 💰 | ✅ Passive and active checks, failover |
-| HTTP/3 | ? | ✅ | Phase 2 |
+| HTTP/3 | ? | ✅ | ✅ v1.1, on by default |
 | Redirects, custom block and error pages | ? | ✅ (custom pages 💰) | ✅ Redirects, block page text and custom error pages |
 | Caching | ? | 💰 | Phase 3 |
 | TCP/UDP stream mode | ➖ | ✅ | Phase 4 |

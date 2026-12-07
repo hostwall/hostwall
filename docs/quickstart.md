@@ -61,6 +61,7 @@ If you use a firewall, open ports 80 and 443 and keep port 9443 closed:
 sudo ufw allow OpenSSH
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
+sudo ufw allow 443/udp   # HTTP/3
 ```
 
 More install options (Docker, manual, from source, Windows and macOS) are in the [install guide](./install.md).

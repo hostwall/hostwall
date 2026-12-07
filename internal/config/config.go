@@ -78,6 +78,9 @@ type Server struct {
 	// UpdateCheck lets the dashboard look up the newest release on GitHub,
 	// at most twice a day, to show when an update is available (default true).
 	UpdateCheck *bool `yaml:"update_check,omitempty" json:"update_check"`
+	// HTTP3 also serves HTTPS over HTTP/3 (QUIC, UDP) on the HTTPS port and
+	// tells browsers about it (default true).
+	HTTP3 *bool `yaml:"http3,omitempty" json:"http3"`
 }
 
 // TLS holds automatic HTTPS settings.
@@ -659,6 +662,10 @@ func (c *Config) applyDefaults() {
 	if s.DashboardTLS == nil {
 		t := true
 		s.DashboardTLS = &t
+	}
+	if s.HTTP3 == nil {
+		t := true
+		s.HTTP3 = &t
 	}
 	if s.DataDir == "" {
 		s.DataDir = DefaultDataDir()

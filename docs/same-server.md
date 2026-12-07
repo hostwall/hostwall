@@ -137,7 +137,7 @@ sudo hostwall site mode shop.example.com block
 ## 7. Clean up
 
 - **Certbot:** HostWall renews its own certificates. Certbot renewals will now fail, because HostWall answers on port 80, so turn them off: `sudo systemctl disable --now certbot.timer` (or remove certbot's cron job).
-- **Firewall:** only ports 80 and 443 need to be open, and port 22 for SSH. Port 8080 is local only. With ufw: `sudo ufw allow 80,443/tcp`.
+- **Firewall:** only ports 80 and 443 need to be open, and port 22 for SSH. Port 8080 is local only. With ufw: `sudo ufw allow 80,443/tcp`, plus `sudo ufw allow 443/udp` for HTTP/3.
 - **Server caches:** a Varnish cache goes between HostWall and the web server (HostWall → Varnish → nginx or Apache), with HostWall's upstream set to Varnish's port.
 
 ## Undo it

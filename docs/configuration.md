@@ -86,6 +86,8 @@ server:
 | `geoip` | `auto`, `off` or path | `auto` | Where countries come from. See [Geolocation](#geolocation). Restart to apply. |
 | `asn` | `auto`, `off` or path | `auto` | Where network numbers come from, for network access rules. See [Networks (ASN)](#networks-asn). Restart to apply. |
 | `update_check` | bool | `true` | Let the dashboard look up the latest release on GitHub, at most twice a day while you use it, to show **New vX.Y.Z** in the sidebar. Sends no version, ID or usage data. `false` turns it off; the sidebar still shows your version and a **Latest** link. Restart to apply. |
+| `http3` | bool | `true` | Also serve HTTPS over **HTTP/3** (QUIC) on the UDP side of `https`, and tell browsers about it with an `Alt-Svc` header. Browsers that can't reach UDP fall back to HTTPS over TCP by themselves. Open UDP port 443 in your firewall to use it. Restart to apply. |
+| `http3` | bool | `true` | Also serve HTTPS over **HTTP/3** (QUIC) on the UDP side of `https`, and tell browsers with an `Alt-Svc` header. Browsers that can't reach UDP fall back to HTTPS over TCP by themselves. Open UDP port 443 in your firewall to use it. Restart to apply. |
 
 ### Dashboard access
 

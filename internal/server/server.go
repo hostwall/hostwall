@@ -171,7 +171,7 @@ func Run(ctx context.Context, o Options) error {
 	shutCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	for _, srv := range servers {
-		_ = srv.srv.Shutdown(shutCtx)
+		_ = srv.shutdown(shutCtx)
 	}
 	return runErr
 }
@@ -657,10 +657,10 @@ func modTime(path string) time.Time {
 // ---------- listeners ----------
 
 type listener struct {
-	name  string
-	srv   *http.Server
-	ln    net.Listener
-	serve func() error
+	name     string
+	serve    func() error
+	shutdown func(context.Context) error
+	close    func() error
 }
 
 func newHTTPServer(h http.Handler, log *slog.Logger) *http.Server {
@@ -679,7 +679,7 @@ func (s *Server) listen(cfg *config.Config) ([]*listener, error) {
 	var out []*listener
 	closeAll := func() {
 		for _, l := range out {
-			l.ln.Close()
+			_ = l.close()
 		}
 	}
 	add := func(name, addr string, h http.Handler, tc *tls.Config) error {
@@ -688,7 +688,7 @@ func (s *Server) listen(cfg *config.Config) ([]*listener, error) {
 			return fmt.Errorf("%s listener on %s: %w", name, addr, err)
 		}
 		srv := newHTTPServer(h, s.log)
-		l := &listener{name: name, srv: srv, ln: ln}
+		l := &listener{name: name, shutdown: srv.Shutdown, close: ln.Close}
 		if tc != nil {
 			srv.TLSConfig = tc
 			l.serve = func() error { return srv.ServeTLS(ln, "", "") }
@@ -711,7 +711,14 @@ func (s *Server) listen(cfg *config.Config) ([]*listener, error) {
 		}
 	}
 	if cfg.Server.HTTPS != "off" {
-		if err := add("https", cfg.Server.HTTPS, s.handler, s.certs.TLSConfig()); err != nil {
+		var h http.Handler = s.handler
+		if *cfg.Server.HTTP3 {
+			if l, h3 := s.listenHTTP3(cfg.Server.HTTPS); l != nil {
+				out = append(out, l)
+				h = altSvc(h3, s.handler)
+			}
+		}
+		if err := add("https", cfg.Server.HTTPS, h, s.certs.TLSConfig()); err != nil {
 			closeAll()
 			return nil, err
 		}

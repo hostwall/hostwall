@@ -24,6 +24,6 @@ ENV HOSTWALL_CONFIG=/etc/hostwall/hostwall.yaml \
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD ["/usr/local/bin/hostwall", "health"]
 VOLUME ["/var/lib/hostwall"]
-EXPOSE 80 443 9443
+EXPOSE 80 443 443/udp 9443
 ENTRYPOINT ["/usr/local/bin/hostwall"]
 CMD ["run"]
