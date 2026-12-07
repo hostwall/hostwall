@@ -11,6 +11,7 @@ coverage.*
 *.db
 *.db-*
 hostwall.yaml
+!packaging/nfpm/hostwall.yaml
 !examples/**/hostwall.yaml
 .env
 .env.*

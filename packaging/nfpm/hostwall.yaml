@@ -1,0 +1,5 @@
+# HostWall configuration. Sites can also be added in the dashboard.
+# Reference: https://www.hostwall.io/docs/v1/configuration/
+server:
+  dashboard: "127.0.0.1:9443"
+sites: []
