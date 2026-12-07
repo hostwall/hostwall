@@ -51,7 +51,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 - [x] Sites: add, edit, mode switch, certificate status, upstream check
 - [x] Attacks: log with filters, **"why was this blocked?"**, **"allow this"** with narrow exceptions
 - [x] Install script (`curl | sh`), systemd service, Dockerfile. *Written but not yet tested on Linux or Docker.*
-- [ ] Windows service
+- [x] Windows service (`hostwall service install`)
 - [x] `hostwall upgrade` with signature check and automatic rollback. *Unit-tested; the restart and rollback path needs a real release to test.*
 
 ### Polish + soft launch (weeks 11–12)

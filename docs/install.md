@@ -8,7 +8,8 @@ HostWall is a single binary. Pick the method that suits you:
 | [Docker](#docker) | Hosts that already run everything in containers |
 | [Manual binary](#manual-binary-install) | Linux without systemd, or if you prefer to see every step |
 | [Build from source](#build-from-source) | Development, or platforms without a release build |
-| [Windows](#windows) and [macOS](#macos) | Testing and small setups (no service yet) |
+| [Windows](#windows) | Windows servers, as a Windows service |
+| [macOS](#macos) | Testing and small setups (no service yet) |
 
 Release builds exist for Linux, macOS and Windows on x86-64 (`amd64`) and ARM64 (`arm64`).
 
@@ -281,25 +282,33 @@ Open the dashboard at http://127.0.0.1:9443 and the protected test app at http:/
 
 ## Windows
 
-Windows builds are available, but there is **no Windows service yet** (it is on the [roadmap](../ROADMAP.md)). HostWall runs in a terminal window.
+HostWall runs on Windows as a Windows service, or in a terminal window for a quick try.
 
 1. Download `hostwall_<version>_windows_amd64.zip` (or `arm64`) from the [releases page](https://github.com/hostwall/hostwall/releases) and unzip it, for example to `C:\hostwall`.
-2. Open PowerShell and run:
+2. Open PowerShell **as Administrator** and install the service:
 
    ```powershell
    cd C:\hostwall
-   .\hostwall.exe run
+   .\hostwall.exe service install
    ```
 
-3. Windows Defender Firewall may ask whether to allow HostWall to accept connections. Allow it on the networks where visitors reach it.
-4. The initial username (`admin`) and password are printed in the window and written to `C:\ProgramData\hostwall\data\initial-admin.txt`. The dashboard is at https://127.0.0.1:9443.
+   It starts at once, starts with Windows and restarts if it stops unexpectedly. To try HostWall without a service, run `.\hostwall.exe run` instead; it stops when you close the window.
+
+3. Let visitors reach ports 80 and 443 through Windows Defender Firewall:
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "HostWall" -Direction Inbound -Protocol TCP -LocalPort 80,443 -Action Allow
+   ```
+
+4. The initial username (`admin`) and password are written to `C:\ProgramData\hostwall\data\initial-admin.txt` (and to the log, or the window with `run`). The dashboard is at https://127.0.0.1:9443.
 
 | | Default path on Windows |
 | --- | --- |
 | Config file | `C:\ProgramData\hostwall\hostwall.yaml` |
 | Data directory | `C:\ProgramData\hostwall\data` |
+| Service log | `C:\ProgramData\hostwall\hostwall.log` |
 
-To keep HostWall running after you sign out, you can start it from a scheduled task at startup. This isn't tested or supported yet.
+Control the service with `hostwall service start`, `stop`, `status` and `uninstall`, or from the Services app (`services.msc`). After editing the config, run `hostwall reload` or restart the service. `hostwall upgrade` restarts the service for you. See the [CLI reference](./cli.md#service).
 
 ## macOS
 

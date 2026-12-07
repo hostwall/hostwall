@@ -114,6 +114,9 @@ func cmdUpgrade(args []string, stdout io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "✔ Installed %s (previous version kept as %s)\n", rel.Tag, backup)
 
+	if handled, err := restartWindowsService(stdout); handled {
+		return err
+	}
 	if !systemdManaged() {
 		fmt.Fprintln(stdout, "Restart hostwall to start using the new version.")
 		return nil

@@ -83,6 +83,14 @@ func (c common) openDB() (*config.Config, *storage.DB, error) {
 // ---------- run ----------
 
 func cmdRun(args []string, stderr io.Writer) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runServer(ctx, args, stderr)
+}
+
+// runServer runs the proxy, WAF and dashboard until ctx ends: from a
+// terminal, systemd or the Windows service manager.
+func runServer(ctx context.Context, args []string, stderr io.Writer) error {
 	var c common
 	fs := newFlags("run", &c)
 	debug := fs.Bool("debug", false, "verbose logging")
@@ -95,8 +103,6 @@ func cmdRun(args []string, stderr io.Writer) error {
 	}
 	log := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level}))
 	log.Info("starting hostwall", "version", version.Version)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	return server.Run(ctx, server.Options{ConfigPath: c.config, DataDir: c.data, Version: version.Version, Log: log})
 }
 

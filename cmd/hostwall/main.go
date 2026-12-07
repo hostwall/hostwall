@@ -29,6 +29,7 @@ Commands:
   restore    Restore from a backup file
   admin      Reset dashboard access ("admin reset")
   hash-password  Hash a password for a site's password gate
+  service    Install and control the Windows service
   upgrade    Upgrade to the latest signed release
   version    Print version information
   help       Show this help
@@ -41,6 +42,9 @@ Run "hostwall <command> --help" for command flags. Docs: https://www.hostwall.io
 `
 
 func main() {
+	if runningAsService() { // started by the Windows service manager
+		os.Exit(runService(os.Args[1:]))
+	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
@@ -83,6 +87,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdAdmin(rest, stdout)
 	case "upgrade":
 		err = cmdUpgrade(rest, stdout)
+	case "service":
+		err = cmdService(rest, stdout)
 	case "hash-password":
 		err = cmdHashPassword(rest, os.Stdin, stdout, stderr)
 	case "internal-running": // used by upgrade; not listed in help

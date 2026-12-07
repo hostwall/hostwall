@@ -8,6 +8,7 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 - **Brotli compression:** responses are compressed with Brotli when the browser accepts it (every current browser does), and with gzip otherwise. Brotli makes text responses smaller than gzip at a similar CPU cost. Nothing to configure: `compress: true` covers both.
 - **Threat feeds**, as three new ready-made access rules: **Known attackers** blocks addresses on the Spamhaus DROP list and blocklist.de; **Tor exit nodes** asks Tor visitors to pass a visitor check; **DNS blocklists** checks visitors listed on Spamhaus ZEN or DroneBL, looked up in the background so requests never wait. Lists are downloaded only while a rule using them is on, refreshed every 6 to 12 hours and kept in `<data_dir>/feeds` for restarts without internet.
+- **Windows service:** `hostwall service install` (in an Administrator PowerShell) runs HostWall as a Windows service that starts with Windows and restarts after a crash; `uninstall`, `start`, `stop` and `status` control it. The service logs to `C:\ProgramData\hostwall\hostwall.log`, and `hostwall upgrade` restarts it.
 - **Fuzz tests** for the config loader, size, upstream, header and trusted-proxy parsers, the client IP logic, return addresses, rule paths, challenge tokens and compression. They run with `go test` and for five minutes each in a weekly CI job.
 
 ### Changed

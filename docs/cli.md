@@ -19,6 +19,7 @@ hostwall <command> [flags]
 | [`restore`](#restore) | Restore from a backup file |
 | [`admin reset`](#admin-reset) | Give `admin` a new random password and turn 2FA off, for example after losing your phone |
 | [`hash-password`](#hash-password) | Hash a password for a site's password gate |
+| [`service`](#service) | Install and control the Windows service |
 | [`upgrade`](#upgrade) | Upgrade to the latest signed release |
 | [`version`](#version) | Print version information |
 | `help` | Show the command list |
@@ -363,7 +364,7 @@ What it does:
 2. Verifies the Ed25519 signature on `checksums.txt` with the release public key built into the binary, then the archive's SHA-256. If either check fails, nothing is changed.
 3. Runs the new binary's `version` as a sanity check.
 4. Replaces the binary, keeping the old one next to it as `hostwall.old`.
-5. If the systemd service is running, restarts it and waits up to 45 seconds for the new version to report a fresh heartbeat. If it doesn't, HostWall **puts the old binary back** and restarts the service again. Otherwise it prints `Restart hostwall to start using the new version.`
+5. If the systemd service is running, restarts it and waits up to 45 seconds for the new version to report a fresh heartbeat. If it doesn't, HostWall **puts the old binary back** and restarts the service again. Otherwise it prints `Restart hostwall to start using the new version.` On Windows, a running HostWall service is stopped and started again (from an Administrator PowerShell).
 
 | Flag | Meaning |
 | --- | --- |
@@ -383,6 +384,26 @@ A new version is available: run `sudo hostwall upgrade`. Notes: https://github.c
 ```
 
 In Docker, pull the new image instead (see [Install: Docker](./install.md#docker)).
+
+## service
+
+Windows only. Installs HostWall as a Windows service that starts with Windows and restarts if it stops unexpectedly. Run it in an **Administrator PowerShell**; `status` works in any PowerShell.
+
+```powershell
+.hostwall.exe service install
+.hostwall.exe service status
+```
+
+| Subcommand | What it does |
+| --- | --- |
+| `install` | Checks that the config loads, registers the `HostWall` service to run `hostwall run` with the `--config` and `--data` you give, and starts it |
+| `uninstall` | Stops and removes the service. The program, config and data stay. |
+| `start` / `stop` | Starts or stops the service |
+| `status` | Shows whether the service is running |
+
+The service has no console, so it logs to `C:ProgramDatahostwallhostwall.log` (moved to `hostwall.log.old` at 20 MB). It runs as the LocalSystem account. To change its `--config` or `--data`, run `uninstall`, then `install` with the new flags.
+
+On Linux the [install script](./install.md#install-script-linux-and-macos) sets up a systemd service instead.
 
 ## version
 
