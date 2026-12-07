@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/hostwall/hostwall/internal/feeds"
 	"github.com/hostwall/hostwall/internal/geoip"
 	"github.com/hostwall/hostwall/internal/storage"
 )
@@ -164,6 +165,14 @@ func explainAccess(e storage.Event, ex Explanation) Explanation {
 	monitored := "The site is in monitor mode, so this request was allowed. It will be refused once the site is in block mode."
 	if v := e.Details.AccessValue; v != "" {
 		switch e.Details.AccessKind {
+		case storage.AccessKindFeed, storage.AccessKindDNSBL:
+			list := v
+			if f, ok := feeds.FeedByID(v); ok {
+				list = f.Name
+			}
+			ex.Summary = fmt.Sprintf("The visitor's IP address %s is on %s, a public list of attacking addresses.", e.ClientIP, list)
+			ex.Details = []string{fmt.Sprintf("Ready-made rule: threat list %s on %s.", list, where)}
+			ex.Advice = "To let this visitor in, add an \"Always allow\" rule for their address, or turn the ready-made rule off on the Access page."
 		case storage.AccessKindASN:
 			ex.Summary = fmt.Sprintf("The visitor's IP address %s belongs to network AS%s, which is on your block list.", e.ClientIP, v)
 			ex.Details = []string{fmt.Sprintf("Access rule: block network AS%s on %s.", v, where)}

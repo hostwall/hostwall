@@ -29,8 +29,8 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | Verified good bots and AI-crawler control | partial | partial | ✅ | partial | DNS-verified search engines, fake-bot blocking, AI and SEO crawler controls |
 | Fake-bot detection by IP | ? | ✅ rDNS | ? | ✅ | Phase 2 from published bot IP ranges |
 | IP / country / ASN / rDNS / user-agent / URL lists, greylist | ✅ | ✅ | ✅ | ✅ | ✅ All six, with block, check visitors (greylist) and allow |
-| Ready-made access rules (one switch) | ? | partial | ? | ✅ | ✅ Scanners, scripts, secret files, exploit probes, cloud networks; per site or all |
-| Threat-intelligence IP feeds | ✅ (better in Pro) | ✅ | ? | ✅ | Phase 2: cloud-ip-ranges, DNS blocklists, CrowdSec lists |
+| Ready-made access rules (one switch) | ? | partial | ? | ✅ | ✅ Scanners, scripts, secret files, exploit probes, cloud networks, threat lists, Tor, DNS blocklists; per site or all |
+| Threat-intelligence IP feeds | ✅ (better in Pro) | ✅ | ? | ✅ | ✅ Spamhaus DROP, blocklist.de, Tor exits, DNS blocklists (v1.1); CrowdSec lists later |
 | Automatic ban for bad behaviour | ? | ✅ | ✅ | ✅ | ✅ After many attacks or 404s; temporary, visible, removable |
 | Password gate in front of a site | ✅ | ✅ | ➖ | ➖ | ✅ Per site or path, with lockout |
 | SSO (OpenID Connect) in front of a site | ? | 💰 | ➖ | ➖ | Phase 3 |

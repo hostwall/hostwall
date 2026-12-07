@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/hostwall/hostwall/internal/feeds"
 	"github.com/hostwall/hostwall/internal/geoip"
 	"github.com/hostwall/hostwall/internal/storage"
 )
@@ -53,6 +55,8 @@ type presetView struct {
 	// Unavailable says why the preset can't work here, e.g. network rules
 	// without the network database.
 	Unavailable string `json:"unavailable,omitempty"`
+	// Feeds describes the threat lists of a feed preset that is on.
+	Feeds []feeds.Status `json:"feeds,omitempty"`
 }
 
 func (s *Server) presetViews(r *http.Request) ([]presetView, error) {
@@ -65,6 +69,13 @@ func (s *Server) presetViews(r *http.Request) ([]presetView, error) {
 		v := presetView{AccessPreset: p, Unavailable: s.presetUnavailable(p)}
 		if st, ok := states[p.ID]; ok {
 			v.On, v.State = true, &st
+			if p.Kind == storage.AccessKindFeed && s.o.Feeds != nil {
+				for _, fs := range s.o.Feeds.Status() {
+					if slices.Contains(p.Values, fs.ID) {
+						v.Feeds = append(v.Feeds, fs)
+					}
+				}
+			}
 		}
 		out = append(out, v)
 	}
@@ -361,6 +372,10 @@ func validDomain(v string) bool {
 // accessTarget names what a rule covers, for the audit log.
 func accessTarget(a storage.AccessRule) string {
 	switch a.Kind {
+	case storage.AccessKindFeed:
+		return "threat list " + a.Value
+	case storage.AccessKindDNSBL:
+		return "DNS blocklist " + a.Value
 	case storage.AccessKindASN:
 		return "network AS" + a.Value
 	case storage.AccessKindHost:

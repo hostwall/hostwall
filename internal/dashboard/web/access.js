@@ -39,6 +39,10 @@ export const KINDS = {
   },
 };
 
+/** Kinds that only come from ready-made rules: not offered in the rule form. */
+const PRESET_KINDS = { feed: { short: 'Threat list' }, dnsbl: { short: 'DNS blocklist' } };
+const kindShort = (k) => KINDS[k]?.short || PRESET_KINDS[k]?.short || k;
+
 /** kindOf returns a rule's kind, for rules stored before kinds existed. */
 const kindOf = (r) => r.kind || (r.country ? 'country' : 'ip');
 
@@ -50,6 +54,8 @@ export function ruleLabel(r) {
     case 'host': return r.value;
     case 'ua': return `user agent “${r.value}”`;
     case 'path': return r.value;
+    case 'feed': return `threat list `;
+    case 'dnsbl': return `DNS blocklist `;
     default: return shortCIDR(r.cidr);
   }
 }
@@ -60,7 +66,7 @@ export function ruleTarget(r, { copy = false } = {}) {
   if (k === 'country') return countryChip(r.country, { withName: true });
   const text = k === 'ip' ? shortCIDR(r.cidr) : k === 'asn' ? `AS${r.value}` : r.value;
   return h('span', { class: 'rule-target' },
-    k === 'ip' ? null : h('span', { class: 'rule-kind' }, KINDS[k]?.short || k),
+    k === 'ip' ? null : h('span', { class: 'rule-kind' }, kindShort(k)),
     h('span', { class: 'mono' }, text),
     copy ? copyButton(text, 'Copy', { cls: 'icon-btn icon-btn-sm' }) : null);
 }
@@ -137,7 +143,7 @@ export async function renderAccess(main, ctx, params) {
 
   function presetRow(p) {
     const values = [...(p.values || []), ...(p.extra || []).map((x) => x.value)];
-    const noun = { ua: 'user agents', path: 'paths', asn: 'networks' }[p.kind] || 'items';
+    const noun = { ua: 'user agents', path: 'paths', asn: 'networks', feed: 'lists', dnsbl: 'lists' }[p.kind] || 'items';
     const unavailable = Boolean(p.unavailable) && !p.on;
     const sw = h('input', {
       type: 'checkbox', class: 'switch', role: 'switch', checked: p.on, disabled: unavailable, 'data-preset': p.id,
@@ -155,10 +161,13 @@ export async function renderAccess(main, ctx, params) {
         h('p', { class: 'muted small' }, p.description),
         p.caution ? h('p', { class: 'small preset-note' }, icon('alert', { size: 13 }), h('span', null, p.caution)) : null,
         unavailable ? h('p', { class: 'small preset-note' }, icon('info', { size: 13 }), h('span', null, `Not available: ${p.unavailable}.`)) : null,
+        ...(p.feeds || []).map((f) => h('p', { class: 'muted small' }, f.error
+          ? `${f.name}: download failed (${f.error})${f.entries ? `; using the copy from ${relTime(f.updated)}` : ''}`
+          : f.entries ? `${f.name}: ${f.entries.toLocaleString()} entries, updated ${relTime(f.updated)}` : `${f.name}: downloading…`)),
         p.on && p.state ? h('p', { class: 'muted small' }, `Turned on ${relTime(p.state.since)}${p.state.by ? ` by ${p.state.by}` : ''}`) : null),
       h('td', { 'data-label': 'Matches' },
         h('details', { class: 'preset-values' },
-          h('summary', null, h('span', { class: 'rule-kind' }, KINDS[p.kind]?.short || p.kind), ` ${values.length} ${noun}`),
+          h('summary', null, h('span', { class: 'rule-kind' }, kindShort(p.kind)), ` ${values.length} ${noun}`),
           h('div', { class: 'chips' }, values.map((v) => h('span', { class: 'chip mono' }, p.kind === 'asn' ? `AS${v}` : v))))),
       h('td', { 'data-label': 'Rule' }, p.action === 'challenge' ? badge('check', 'Check visitors', true) : badge('block', 'Block', true)),
       h('td', { 'data-label': 'Applies to' }, scope));

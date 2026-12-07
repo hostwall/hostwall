@@ -423,7 +423,9 @@ function unblockPanel(e, det, ctx) {
             ? `Requests for ${label} are covered by a ready-made rule you turned on, so they are refused without inspection.`
             : kind === 'asn'
               ? `The visitor's network, ${label}, is covered by a ready-made rule you turned on.`
-              : 'The request’s user agent matches a ready-made rule you turned on, so it was refused without inspection.'))),
+              : kind === 'feed' || kind === 'dnsbl'
+                ? 'The visitor’s address is on a public threat list that a ready-made rule you turned on uses.'
+                : 'The request’s user agent matches a ready-made rule you turned on, so it was refused without inspection.'))),
       h('p', { class: 'small' }, 'To let these requests through, turn the rule off or limit it to other sites, or always allow the visitor’s address.'),
       h('a', { class: 'btn btn-block', href: '#/access' }, icon('shield', { size: 14 }), 'Ready-made rules'));
     return panel;

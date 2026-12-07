@@ -18,6 +18,7 @@ import (
 
 	"github.com/hostwall/hostwall/internal/auth"
 	"github.com/hostwall/hostwall/internal/config"
+	"github.com/hostwall/hostwall/internal/feeds"
 	"github.com/hostwall/hostwall/internal/geoip"
 	"github.com/hostwall/hostwall/internal/proxy"
 	"github.com/hostwall/hostwall/internal/recorder"
@@ -72,6 +73,8 @@ type Options struct {
 	Geo *geoip.Manager
 	// ASN looks up networks for ASN rules; nil or off when turned off.
 	ASN *geoip.Manager
+	// Feeds keeps the threat lists of the "known attackers" and Tor presets.
+	Feeds *feeds.Manager
 	// Live returns requests per second for the last minute; may be nil.
 	Live func() []recorder.LivePoint
 	// LatestRelease looks up the newest published release, for the

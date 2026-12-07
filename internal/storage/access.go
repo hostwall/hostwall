@@ -22,10 +22,12 @@ const (
 const (
 	AccessKindIP      = "ip"
 	AccessKindCountry = "country"
-	AccessKindASN     = "asn"  // Value: the network's number, e.g. "13335"
-	AccessKindHost    = "host" // Value: a domain; the address's checked reverse DNS name is under it
-	AccessKindAgent   = "ua"   // Value: text the user agent contains, any case
-	AccessKindPath    = "path" // Value: a path; covers everything below it
+	AccessKindASN     = "asn"   // Value: the network's number, e.g. "13335"
+	AccessKindHost    = "host"  // Value: a domain; the address's checked reverse DNS name is under it
+	AccessKindAgent   = "ua"    // Value: text the user agent contains, any case
+	AccessKindPath    = "path"  // Value: a path; covers everything below it
+	AccessKindFeed    = "feed"  // Value: a threat feed ID, e.g. "spamhaus-drop"; only from ready-made rules
+	AccessKindDNSBL   = "dnsbl" // Value: a DNS blocklist zone, e.g. "zen.spamhaus.org"; only from ready-made rules
 )
 
 // CategoryBlockedIP is the event category for requests refused by a block
@@ -42,6 +44,7 @@ const (
 	CategoryBlockedHost  = "Hostname on block list"
 	CategoryBlockedAgent = "User agent on block list"
 	CategoryBlockedPath  = "URL on block list"
+	CategoryThreatList   = "IP on threat list"
 )
 
 // Bot event categories.

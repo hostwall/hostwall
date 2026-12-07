@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/hostwall/hostwall/internal/feeds"
 )
 
 // The lists must be in the form the dashboard would store, so the proxy
@@ -41,6 +43,14 @@ func TestAccessPresetsWellFormed(t *testing.T) {
 			case AccessKindASN:
 				if n, err := strconv.ParseUint(r.Value, 10, 32); err != nil || n == 0 {
 					t.Errorf("%s: network %q", p.ID, r.Value)
+				}
+			case AccessKindFeed:
+				if _, ok := feeds.FeedByID(r.Value); !ok {
+					t.Errorf("%s: unknown feed %q", p.ID, r.Value)
+				}
+			case AccessKindDNSBL:
+				if !feeds.ValidDNSBL(r.Value) {
+					t.Errorf("%s: unknown DNS blocklist %q", p.ID, r.Value)
 				}
 			default:
 				t.Errorf("%s: kind %q", p.ID, r.Kind)

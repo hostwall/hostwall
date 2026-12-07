@@ -143,12 +143,17 @@ The top of the Access rules page lists **ready-made rules**: common protections 
 | **Secret and backup files** | Paths such as `/.git`, `/.env`, `/.aws`, `/.ssh`, `/.htpasswd`, `/backup.sql` and `/backup.zip` | Block |
 | **Admin tools and exploit probes** | Paths bots try on every site, such as `/phpmyadmin`, `/adminer.php`, `/server-status`, `/cgi-bin`, `/vendor/phpunit`, `/actuator` and router exploits | Block |
 | **Cloud and hosting networks** | Networks of large cloud and hosting providers (AWS, Azure, Google Cloud, DigitalOcean, OVH, Hetzner and others) | Check visitors |
+| **Known attackers** | Addresses on the Spamhaus DROP list and blocklist.de (reported for attacking servers in the last 48 hours), downloaded and kept up to date | Block |
+| **Tor exit nodes** | Addresses Tor traffic leaves from, from the Tor Project's list | Check visitors |
+| **DNS blocklists** | Addresses listed on Spamhaus ZEN or DroneBL, looked up in DNS in the background | Check visitors |
 
 Things to know before turning one on:
 
 - **Scripts and HTTP libraries** stops anything that isn't a browser, so don't use it for an API, a site that receives webhooks, or a site your own scripts call. Choose the sites it applies to instead.
 - **Admin tools and exploit probes** blocks `/phpmyadmin`, `/adminer` and `/actuator`. If you run one of them behind HostWall, leave it off or always allow your own address.
 - **Cloud and hosting networks** also checks uptime monitors, payment webhooks and other services that run in those networks; always allow their addresses. Verified search engines aren't affected. It needs the [network database](./configuration.md#networks-asn).
+- **Known attackers** and **Tor exit nodes** download their lists only while they're on (from spamhaus.org, blocklist.de and torproject.org), refresh them every 6 to 12 hours and keep a copy in `<data_dir>/feeds`, so a restart without internet still works. The rule shows how many entries each list has and when it was last updated. Private and reserved addresses are never taken from a list.
+- **DNS blocklists** sends each new visitor address to Spamhaus and DroneBL as a DNS query, so leave it off if that matters for your privacy policy. Answers are remembered for an hour and requests never wait for them: the first request from a new address isn't checked. Spamhaus doesn't answer through public resolvers such as 8.8.8.8 or 1.1.1.1, and its free use is limited to low-traffic sites; Spamhaus's list of home and mobile addresses (PBL) is ignored.
 
 Requests a ready-made rule blocks show on the Attacks page like other access rule blocks, and the attack's page names the ready-made rule. Turning one on or off is recorded on the Activity page.
 

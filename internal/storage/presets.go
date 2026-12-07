@@ -17,7 +17,7 @@ type AccessPreset struct {
 	// Caution says who the preset might affect that you'd want to let in.
 	Caution string   `json:"caution,omitempty"`
 	Icon    string   `json:"icon"`
-	Kind    string   `json:"kind"`   // AccessKindAgent, AccessKindPath or AccessKindASN
+	Kind    string   `json:"kind"`   // AccessKindAgent, AccessKindPath, AccessKindASN, AccessKindFeed or AccessKindDNSBL
 	Action  string   `json:"action"` // AccessBlock or AccessChallenge
 	Values  []string `json:"values"` // as stored for a rule of Kind: lower-case text, clean paths, network numbers
 	// Extra are rules of other kinds or actions that belong to the preset.
@@ -106,6 +106,36 @@ var AccessPresets = []AccessPreset{
 			"16509", "14618", "8075", "396982", "14061", "16276", "24940", "63949", "20473", "51167", "45102", "132203",
 			"31898", "12876", "9009", "60781", "36352", "53667", "212238", "202425",
 		},
+	},
+	{
+		ID:   "attackers",
+		Name: "Known attackers",
+		Description: "Blocks addresses on public threat lists: Spamhaus DROP (networks hijacked or run by spammers and criminals) " +
+			"and blocklist.de (addresses reported for attacking servers in the last 48 hours). The lists are downloaded when you " +
+			"turn this on and kept up to date every few hours.",
+		Caution: "A shared address, such as a VPN or a busy office, is sometimes listed because of someone else.",
+		Icon:    "shield", Kind: AccessKindFeed, Action: AccessBlock,
+		Values: []string{"spamhaus-drop", "blocklist-de"},
+	},
+	{
+		ID:   "tor",
+		Name: "Tor exit nodes",
+		Description: "Asks visitors coming through the Tor network to pass a visitor check. Tor hides where a visitor is, " +
+			"so attackers use it; the list of exit addresses comes from the Tor Project and is kept up to date.",
+		Caution: "Some people use Tor for privacy. The check lets them in; block only if your site has no reason to serve them.",
+		Icon:    "globe", Kind: AccessKindFeed, Action: AccessChallenge,
+		Values: []string{"tor-exits"},
+	},
+	{
+		ID:   "dnsbl",
+		Name: "DNS blocklists",
+		Description: "Asks visitors whose address is on Spamhaus ZEN (infected machines, spam sources) or DroneBL (open proxies and " +
+			"botnets) to pass a visitor check. Each address is looked up in the background and remembered for an hour, so " +
+			"requests never wait for it; the first request from a new address isn't checked.",
+		Caution: "Visitor addresses are sent to these lists as DNS queries. Spamhaus doesn't answer queries sent through " +
+			"public resolvers such as 8.8.8.8 or 1.1.1.1, and its free use is for low-traffic sites.",
+		Icon: "radar", Kind: AccessKindDNSBL, Action: AccessChallenge,
+		Values: []string{"zen.spamhaus.org", "dnsbl.dronebl.org"},
 	},
 }
 

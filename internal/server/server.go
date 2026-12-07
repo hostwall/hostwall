@@ -23,6 +23,7 @@ import (
 	"github.com/hostwall/hostwall/internal/bots"
 	"github.com/hostwall/hostwall/internal/config"
 	"github.com/hostwall/hostwall/internal/dashboard"
+	"github.com/hostwall/hostwall/internal/feeds"
 	"github.com/hostwall/hostwall/internal/geoip"
 	"github.com/hostwall/hostwall/internal/proxy"
 	"github.com/hostwall/hostwall/internal/recorder"
@@ -48,6 +49,8 @@ type Server struct {
 	rec       *recorder.Recorder
 	geo       *geoip.Manager
 	asn       *geoip.Manager
+	feeds     *feeds.Manager
+	dnsbl     *feeds.DNSBL
 	banner    *proxy.Banner
 	health    *proxy.Health
 	certs     *tlsmgr.Manager
@@ -104,6 +107,9 @@ func Run(ctx context.Context, o Options) error {
 	s.geo.Start(ctx)
 	s.asn = geoip.NewASN(cfg.Server.ASN, cfg.Server.DataDir, log)
 	s.asn.Start(ctx)
+	s.feeds = feeds.New(cfg.Server.DataDir, log)
+	s.feeds.Start(ctx)
+	s.dnsbl = feeds.NewDNSBL()
 	s.rec = recorder.New(db, log)
 	if cfg.Server.GeoIP != geoip.ModeOff {
 		s.rec.Country = s.geo.Country
@@ -394,6 +400,15 @@ func (s *Server) lookups(rules []storage.AccessRule) proxy.Lookups {
 		}
 	}
 	l.Hostname = s.botVerifier().Hostname
+	var want []string
+	for _, r := range rules {
+		if r.Kind == storage.AccessKindFeed {
+			want = append(want, r.Value)
+		}
+	}
+	s.feeds.Want(want)
+	l.Feed = s.feeds.Contains
+	l.DNSBL = s.dnsbl.Listed
 	return l
 }
 
@@ -705,7 +720,7 @@ func (s *Server) listen(cfg *config.Config) ([]*listener, error) {
 		dash := dashboard.New(dashboard.Options{
 			DB: s.db, Backend: s, Log: s.log, Version: s.opts.Version,
 			SecureCookies: *cfg.Server.DashboardTLS, OnPasswordChanged: s.onPasswordChanged, OnUnban: s.unban,
-			Geo: s.geo, ASN: s.asn, Live: s.rec.Live, LatestRelease: latestRelease(cfg),
+			Geo: s.geo, ASN: s.asn, Feeds: s.feeds, Live: s.rec.Live, LatestRelease: latestRelease(cfg),
 		})
 		var tc *tls.Config
 		if *cfg.Server.DashboardTLS {

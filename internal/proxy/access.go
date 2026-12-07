@@ -38,6 +38,10 @@ type Lookups struct {
 	Country  func(netip.Addr) string
 	ASN      func(netip.Addr) uint32
 	Hostname func(ctx context.Context, ip string) string
+	// Feed reports whether an address is on a threat feed; DNSBL whether
+	// it is known to be on a DNS blocklist (never waiting for DNS).
+	Feed  func(id string, a netip.Addr) bool
+	DNSBL func(zone string, a netip.Addr) bool
 }
 
 // accessList holds the access rules, compiled for matching.
@@ -130,6 +134,14 @@ func compileAccess(rules []storage.AccessRule, now time.Time, look Lookups) *acc
 			}
 		case storage.AccessKindPath:
 			if ar.match = cleanRulePath(r.Value); ar.match == "" {
+				continue
+			}
+		case storage.AccessKindFeed:
+			if ar.match = r.Value; ar.match == "" || look.Feed == nil {
+				continue
+			}
+		case storage.AccessKindDNSBL:
+			if ar.match = r.Value; ar.match == "" || look.DNSBL == nil {
 				continue
 			}
 		default:
@@ -270,6 +282,10 @@ func (l *accessList) match(site string, q accessQuery, now time.Time) *accessHit
 				gotASN, asn = true, l.look.ASN(addr)
 			}
 			return asn != 0 && asn == r.asn
+		case storage.AccessKindFeed:
+			return l.look.Feed(r.match, addr)
+		case storage.AccessKindDNSBL:
+			return l.look.DNSBL(r.match, addr)
 		case storage.AccessKindHost:
 			if !gotHost {
 				gotHost, host = true, l.look.Hostname(q.ctx, addr.String())
@@ -304,7 +320,7 @@ func (l *accessList) match(site string, q accessQuery, now time.Time) *accessHit
 		return hit(block)
 	}
 	// The other kinds, cheapest first; a block ends the search.
-	for _, kind := range []string{storage.AccessKindPath, storage.AccessKindAgent, storage.AccessKindCountry, storage.AccessKindASN, storage.AccessKindHost} {
+	for _, kind := range []string{storage.AccessKindPath, storage.AccessKindAgent, storage.AccessKindFeed, storage.AccessKindCountry, storage.AccessKindASN, storage.AccessKindDNSBL, storage.AccessKindHost} {
 		for _, s := range sets {
 			if s == nil {
 				continue
@@ -359,6 +375,8 @@ func accessEvent(r *http.Request, site *Site, st *reqState, rule *accessHit) sto
 		category, kind, value = storage.CategoryBlockedAgent, rule.kind, rule.value
 	case storage.AccessKindPath:
 		category, kind, value = storage.CategoryBlockedPath, rule.kind, rule.value
+	case storage.AccessKindFeed, storage.AccessKindDNSBL:
+		category, kind, value = storage.CategoryThreatList, rule.kind, rule.value
 	}
 	return storage.Event{
 		Time:      time.Now(),
