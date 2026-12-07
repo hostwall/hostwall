@@ -7,6 +7,7 @@ HostWall works without a config file: the defaults are safe, and you can add sit
 - [`tls`](#tls): automatic HTTPS
 - [`defaults`](#defaults): values for sites that don't set their own
 - [`challenge`](#challenge) and [`bans`](#bans): visitor checks and automatic bans
+- [`alerts`](#alerts): messages to Slack, Discord, Telegram, ntfy, email or a webhook
 - [`sites`](#sites): the websites and APIs you protect
 - [Modes](#modes), [paranoia levels](#paranoia-levels), [fail open or closed](#fail-open-or-closed), [security header presets](#security-header-presets), [trusted proxies](#trusted-proxies)
 - [File sites and dashboard sites](#file-sites-and-dashboard-sites)
@@ -294,6 +295,55 @@ Without a `bans` section the defaults apply. With one, a limit you leave out is 
 - Requests from a banned address appear on the Attacks page as **IP on block list**.
 
 **Settings → Visitor checks & bans** in the dashboard can change all of these. A value saved there takes precedence over the file, and **Use config file** goes back to it.
+
+---
+
+## alerts
+
+HostWall can send a short message when something needs you: to Slack, Discord, Telegram, [ntfy](https://ntfy.sh), email or any webhook. Alerts are off until you add a channel.
+
+```yaml
+alerts:
+  channels:
+    - type: slack
+      url: https://hooks.slack.com/services/T000/B000/XXXX
+    - type: telegram
+      bot_token: "123456:ABC..."   # from @BotFather
+      chat_id: "-1001234567890"
+    - type: email
+      smtp_host: smtp.example.com:587
+      smtp_username: hostwall@example.com
+      smtp_password: "..."
+      from: hostwall@example.com
+      to: [you@example.com]
+  events: [attacks, site_down, certificate]   # leave out for all of them
+  attack_threshold: 50
+```
+
+| Event | Sent when |
+| --- | --- |
+| `attacks` | One site gets `attack_threshold` (default 50) blocked requests within 5 minutes. |
+| `site_down` | An app address stops answering, and again when it's back. See [Health checks](#health-checks-and-failover). |
+| `certificate` | A certificate can't be obtained or renewed, or expires within 14 days (checked daily). |
+| `sign_in` | Someone signs in to the dashboard. |
+| `flood` | [Flood protection](#flood-protection) starts checking every visitor of a site. |
+
+| Channel `type` | Keys |
+| --- | --- |
+| `slack` | `url`: an [incoming webhook](https://api.slack.com/messaging/webhooks). |
+| `discord` | `url`: a channel webhook (Channel settings → Integrations → Webhooks). |
+| `telegram` | `bot_token` and `chat_id`. Add the bot to the chat first. |
+| `ntfy` | `url`: the topic, such as `https://ntfy.sh/a-long-secret-name`, or your own ntfy server. |
+| `email` | `smtp_host` as `host:port`, `from`, `to` (a list), and `smtp_username` / `smtp_password` if the server needs a sign-in. Port 465 uses TLS; other ports use STARTTLS, and HostWall won't send a password without it. |
+| `webhook` | `url`: receives a JSON `POST` with `event`, `severity`, `site`, `title`, `text` and `time`. |
+
+Every channel also takes a `name`, shown in the dashboard.
+
+- The same alert (the same event on the same site) is sent at most once every 30 minutes, so a long attack or an app that keeps failing doesn't flood your phone.
+- Alerts are sent in the background; a slow mail server never slows requests.
+- Webhook URLs, bot tokens and passwords are secrets: keep the config file readable only by HostWall (the install script does this).
+
+**Settings → Alerts** in the dashboard can change all of these and has a **Send test alert** button. A value saved there takes precedence over the file, and **Use config file** goes back to it. Only admins see this tab.
 
 ---
 

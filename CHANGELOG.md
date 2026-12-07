@@ -4,6 +4,10 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- **Alerts:** HostWall sends a message to Slack, Discord, Telegram, ntfy, email (SMTP) or any webhook when a site gets an attack spike, an app address goes down or comes back, a certificate fails or is about to expire, someone signs in to the dashboard, or flood protection starts. The same alert is sent at most once every 30 minutes. Set them up in the `alerts` section of the config file or in the new **Settings → Alerts** tab (admins only), which has a **Send test alert** button.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added

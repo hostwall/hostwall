@@ -45,6 +45,10 @@ type Manager struct {
 	cache  *certmagic.Cache
 	log    *slog.Logger
 
+	// OnFailed, when set, is called (in its own goroutine) when getting or
+	// renewing a certificate fails.
+	OnFailed func(domain, reason string)
+
 	mu      sync.Mutex
 	managed map[string]bool
 	status  map[string]*Status
@@ -244,6 +248,9 @@ func (m *Manager) onEvent(_ context.Context, event string, data map[string]any) 
 			st.Error = err.Error()
 		}
 		m.log.Warn("certificate failed", "domain", id, "err", st.Error)
+		if m.OnFailed != nil {
+			go m.OnFailed(id, st.Error)
+		}
 	}
 	return nil
 }

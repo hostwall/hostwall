@@ -89,6 +89,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, u.Email, "auth.login", "", "")
+	if s.o.OnSignIn != nil {
+		s.o.OnSignIn(u.Email, clientKey(r))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "user": userJSON(u)})
 }
 

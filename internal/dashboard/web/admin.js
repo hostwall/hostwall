@@ -78,6 +78,7 @@ const SETTINGS_TABS = [
   ['general', 'General', 'System status, listeners, certificates and the request log.'],
   ['security', 'Visitor checks & bans', 'How visitors are checked, and when bad addresses are banned. Turn them on per site on the Sites page.'],
   ['pages', 'Block & error pages', 'What visitors see when HostWall answers instead of your app.'],
+  ['alerts', 'Alerts', 'Messages to Slack, Discord, Telegram, ntfy, email or a webhook when something needs you.'],
   ['account', 'Account', 'Your sign-in: password and two-factor sign-in.'],
   ['users', 'Users', 'Who can sign in to this dashboard, and what they can do.'],
 ];
@@ -108,6 +109,7 @@ export async function renderSettings(main, ctx, { signOut, params }) {
           h('button', { class: 'btn btn-block', type: 'button', onClick: signOut }, icon('logout', { size: 14 }), 'Sign out')),
         securityCard(ctx)),
       passwordCard()),
+    alerts: h('div', { class: 'stack' }, alertsCard(ctx)),
     users: h('div', { class: 'stack' }, usersCard(ctx)),
   };
   let current = SETTINGS_TABS.some(([id]) => id === params?.get('tab')) ? params.get('tab') : 'general';
@@ -884,6 +886,135 @@ function usersCard(ctx) {
       form);
   }
   clear(card, skeleton('table', 3));
+  load();
+  return card;
+}
+
+// ---------- alerts ----------
+
+const ALERT_EVENTS = {
+  attacks: ['Attack spikes', 'Many blocked requests on one site within 5 minutes.'],
+  site_down: ['App down or back up', 'An app address stops answering, or answers again.'],
+  certificate: ['Certificates', 'A certificate can’t be obtained, or expires within 14 days.'],
+  sign_in: ['Dashboard sign-ins', 'Someone signs in to this dashboard.'],
+  flood: ['Floods', 'Flood protection starts checking every visitor of a site.'],
+};
+
+const CHANNEL_TYPES = {
+  slack: ['Slack', [['url', 'Incoming webhook URL', 'https://hooks.slack.com/services/…', true]]],
+  discord: ['Discord', [['url', 'Webhook URL', 'https://discord.com/api/webhooks/…', true]]],
+  telegram: ['Telegram', [['bot_token', 'Bot token', 'From @BotFather', true], ['chat_id', 'Chat ID', '-1001234567890']]],
+  ntfy: ['ntfy', [['url', 'Topic URL', 'https://ntfy.sh/your-secret-topic']]],
+  email: ['Email', [['smtp_host', 'SMTP server', 'smtp.example.com:587'], ['smtp_username', 'User name', 'Optional'],
+    ['smtp_password', 'Password', '', true], ['from', 'From', 'hostwall@example.com'], ['to', 'To', 'you@example.com, team@example.com']]],
+  webhook: ['Webhook', [['url', 'URL', 'https://example.com/hooks/hostwall', true]]],
+};
+
+function alertsCard(ctx) {
+  const title = 'Alerts';
+  const card = h('section', { class: 'card card-pad form', id: 'alerts' }, h('h2', { class: 'h-sm' }, title), skeleton('lines', 5));
+  if ((ctx.state.user?.role || 'admin') !== 'admin') {
+    clear(card, h('h2', { class: 'h-sm' }, title), h('p', { class: 'small' }, 'Only admins can see and change alerts, because they hold webhook addresses and passwords.'));
+    return card;
+  }
+  const render = (st) => {
+    const err = formError();
+    const channels = st.alerts.channels.map((c) => ({ ...c }));
+    const events = new Set(st.alerts.events?.length ? st.alerts.events : Object.keys(ALERT_EVENTS));
+    const list = h('div', { class: 'stack' });
+    const statusOf = (i) => (st.status || [])[i]?.type === channels[i]?.type ? st.status[i] : null;
+
+    const drawChannels = () => {
+      if (!channels.length) {
+        list.replaceChildren(h('p', { class: 'muted small' }, 'No channels yet: add one below.'));
+        return;
+      }
+      list.replaceChildren(...channels.map((c, i) => {
+        const [label, fields] = CHANNEL_TYPES[c.type] || [c.type, []];
+        const inputs = fields.map(([key, name, placeholder, secret]) => {
+          const value = key === 'to' ? (c.to || []).join(', ') : (c[key] || '');
+          const input = h('input', { type: secret ? 'password' : 'text', autocomplete: 'off', placeholder, value, spellcheck: 'false' });
+          input.addEventListener('input', () => {
+            c[key] = key === 'to' ? input.value.split(',').map((s) => s.trim()).filter(Boolean) : input.value.trim();
+          });
+          return field(name, input, secret && value ? 'Saved; leave as is to keep it.' : null);
+        });
+        const del = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', 'aria-label': `Remove ${label} channel` }, icon('trash', { size: 14 }));
+        del.addEventListener('click', () => { channels.splice(i, 1); drawChannels(); });
+        const s = i < st.alerts.channels.length ? statusOf(i) : null;
+        const last = s?.error ? h('div', { class: 'small', style: 'color: var(--red)' }, `Last send failed: ${s.error}`)
+          : s?.sent_at ? h('div', { class: 'muted small' }, `Last sent ${relTime(s.sent_at)}`) : null;
+        return h('div', { class: 'check' },
+          h('div', { class: 'check-head' }, h('span', { class: 'check-title' }, label), del),
+          h('div', { class: 'card-pad stack' }, ...inputs, last));
+      }));
+    };
+    drawChannels();
+
+    const addType = h('select', { class: 'select', 'aria-label': 'Channel type' },
+      Object.entries(CHANNEL_TYPES).map(([id, [name]]) => h('option', { value: id }, name)));
+    const add = h('button', { class: 'btn', type: 'button' }, icon('plus', { size: 14 }), 'Add channel');
+    add.addEventListener('click', () => { channels.push({ type: addType.value }); drawChannels(); });
+
+    const eventRows = Object.entries(ALERT_EVENTS).map(([id, [name, text]]) => {
+      const box = h('input', { type: 'checkbox', role: 'switch', class: 'switch', checked: events.has(id) });
+      box.addEventListener('change', () => { if (box.checked) events.add(id); else events.delete(id); });
+      return h('label', { class: 'switch-row' }, box, h('span', null, h('strong', { class: 'small' }, name), h('span', { class: 'muted small' }, text)));
+    });
+    const threshold = h('input', { type: 'number', min: '1', max: '100000', value: String(st.alerts.attack_threshold || st.threshold), inputmode: 'numeric' });
+
+    const body = () => ({
+      channels,
+      events: events.size === Object.keys(ALERT_EVENTS).length ? [] : [...events],
+      attack_threshold: Number(threshold.value) || 0,
+    });
+    const save = h('button', { class: 'btn btn-primary', type: 'button' }, 'Save');
+    const test = h('button', { class: 'btn', type: 'button' }, icon('send', { size: 14 }), 'Send test alert');
+    const reset = st.source === 'dashboard' ? h('button', { class: 'btn btn-ghost', type: 'button' }, 'Use config file') : null;
+    save.addEventListener('click', () => busy(save, async () => {
+      showFormError(err, null);
+      try {
+        await api('/api/settings/alerts', { method: 'PUT', body: body() });
+        toast(channels.length ? 'Alerts saved' : 'Alerts off', 'success');
+        load();
+      } catch (ex) { showFormError(err, ex); }
+    }));
+    test.addEventListener('click', () => busy(test, async () => {
+      showFormError(err, null);
+      try {
+        await api('/api/settings/alerts/test', { method: 'POST', body: body() });
+        toast('Test alert sent: check your channels', 'success');
+      } catch (ex) { showFormError(err, ex); }
+    }));
+    reset?.addEventListener('click', () => busy(reset, async () => {
+      try {
+        await api('/api/settings/alerts', { method: 'DELETE' });
+        toast('Alerts now follow the config file', 'success');
+        load();
+      } catch (ex) { showFormError(err, ex); }
+    }));
+
+    card.replaceChildren(
+      h('div', { class: 'card-title-row' }, h('h2', { class: 'h-sm' }, title), st.alerts.channels.length ? badge('ok', 'On', true) : badge('off', 'Off', true)),
+      h('p', { class: 'muted small' }, 'Get a message when something needs you. The same alert is sent at most once every 30 minutes.'),
+      err,
+      h('h3', { class: 'h-sm' }, 'Send to'),
+      list,
+      h('div', { class: 'form-row' }, addType, add),
+      h('h3', { class: 'h-sm' }, 'Send when'),
+      h('div', { class: 'stack' }, ...eventRows),
+      field('Attack spike after', threshold, 'Blocked requests on one site within 5 minutes.'),
+      h('p', { class: 'muted small' }, st.source === 'dashboard' ? 'Set here; this overrides the config file.' : 'From the config file (alerts).'),
+      h('div', { class: 'form-actions' }, reset, test, save));
+  };
+  async function load() {
+    try {
+      const st = await api('/api/settings/alerts');
+      if (ctx.alive) render(st);
+    } catch (err) {
+      if (ctx.alive) card.replaceChildren(h('h2', { class: 'h-sm' }, title), errorBox(err, load));
+    }
+  }
   load();
   return card;
 }

@@ -33,6 +33,9 @@ const (
 // asked for a page now and then.
 type Health struct {
 	log *slog.Logger
+	// OnChange, when set, is called when an app address goes down or comes
+	// back, outside the lock.
+	OnChange func(site, addr string, down bool, reason string)
 
 	mu    sync.Mutex
 	ups   map[string]*upstream // site + " " + address
@@ -158,6 +161,12 @@ func (u *upstream) usable(now time.Time) bool {
 
 // failed records a refused connection or a failed health check.
 func (h *Health) failed(u *upstream, reason string, active bool) {
+	wentDown := false
+	defer func() {
+		if wentDown && h.OnChange != nil {
+			h.OnChange(u.site, u.addr, true, reason)
+		}
+	}()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := time.Now()
@@ -174,6 +183,7 @@ func (h *Health) failed(u *upstream, reason string, active bool) {
 		u.backoff = firstBackoff
 		u.since = now
 		u.down.Store(true)
+		wentDown = true
 		h.log.Warn("app address is down; sending its traffic to the others", "site", u.site, "address", u.addr, "reason", reason)
 	}
 	u.retryAt.Store(now.Add(u.backoff).UnixNano())
@@ -181,11 +191,18 @@ func (h *Health) failed(u *upstream, reason string, active bool) {
 
 // ok records an answer from the address.
 func (h *Health) ok(u *upstream) {
+	cameBack := false
+	defer func() {
+		if cameBack && h.OnChange != nil {
+			h.OnChange(u.site, u.addr, false, "")
+		}
+	}()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	u.fails = 0
 	if u.down.Load() {
 		u.down.Store(false)
+		cameBack = true
 		u.since = time.Now()
 		u.lastErr = ""
 		h.log.Info("app address is back up", "site", u.site, "address", u.addr)

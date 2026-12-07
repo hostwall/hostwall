@@ -52,6 +52,8 @@ type Config struct {
 	// Bans block addresses that misbehave for a while. Without a bans
 	// section the defaults apply; with one, a limit left out is off.
 	Bans *Bans `yaml:"bans" json:"bans"`
+	// Alerts send messages about attacks, outages, certificates and sign-ins.
+	Alerts Alerts `yaml:"alerts" json:"alerts"`
 
 	// Path is the file the config was loaded from ("" if none).
 	Path string `yaml:"-" json:"path"`
@@ -1023,6 +1025,9 @@ func (c *Config) Validate() error {
 		}
 	}
 	if err := c.Challenge.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+	if err := c.Alerts.Validate(); err != nil {
 		errs = append(errs, err)
 	}
 	if c.Bans != nil {

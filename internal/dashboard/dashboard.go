@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hostwall/hostwall/internal/alerts"
 	"github.com/hostwall/hostwall/internal/auth"
 	"github.com/hostwall/hostwall/internal/config"
 	"github.com/hostwall/hostwall/internal/feeds"
@@ -67,6 +68,11 @@ type Options struct {
 	Version           string
 	SecureCookies     bool   // set when the dashboard is served over HTTPS
 	OnPasswordChanged func() // called when a user replaces their password
+	// OnSignIn is called after a successful sign-in with the account and
+	// the client address.
+	OnSignIn func(user, ip string)
+	// Alerts reports alert channel status and sends test alerts; may be nil.
+	Alerts *alerts.Manager
 	// OnUnban is called with the address when an automatic ban is removed.
 	OnUnban func(ip string)
 	// Geo looks up countries; nil when geolocation is off.
@@ -175,6 +181,10 @@ func New(o Options) *Server {
 	priv("GET /api/settings/bans", s.handleBanSettings)
 	priv("PUT /api/settings/bans", s.handleBanSave)
 	priv("DELETE /api/settings/bans", s.handleBanReset)
+	admin("GET /api/settings/alerts", s.handleAlertSettings)
+	admin("PUT /api/settings/alerts", s.handleAlertSave)
+	admin("DELETE /api/settings/alerts", s.handleAlertReset)
+	admin("POST /api/settings/alerts/test", s.handleAlertTest)
 	priv("GET /api/settings/block-page", s.handleBlockPage)
 	priv("PUT /api/settings/block-page", s.handleBlockPageSave)
 	priv("GET /api/settings/error-pages", s.handleErrorPages)

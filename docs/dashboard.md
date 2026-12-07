@@ -192,7 +192,7 @@ The page shows how many entries match. **Export CSV** downloads them (up to 10,0
 
 ## Settings and security
 
-The Settings page has five tabs. Each can be linked to directly, for example `#/settings?tab=account`.
+The Settings page has six tabs. Each can be linked to directly, for example `#/settings?tab=account`.
 
 **General**
 
@@ -207,6 +207,8 @@ The Settings page has five tabs. Each can be linked to directly, for example `#/
 - **Visitor check:** the kind of check visitors get when a site checks every visitor or an access rule checks them: **Built in** (a proof-of-work puzzle the browser solves by itself, with a difficulty), **Cloudflare Turnstile** or **hCaptcha** (paste the site key and secret key), and how long a visitor who passed is trusted. The secret key is never shown again; leave it empty to keep it. A value set here takes precedence over the [config file](./configuration.md#challenge).
 
 **Block & error pages:** see [Block page](#block-page) and [Error pages](#error-pages) below.
+
+**Alerts** (admins only): channels to send alerts to (Slack, Discord, Telegram, ntfy, email or a webhook), which events to send, and the attack spike threshold. **Send test alert** sends a message to the channels in the form, saved or not. Each channel shows when it last sent and the last error. Saved secrets (webhook URLs, bot tokens, passwords) are never shown again; leave them as they are to keep them. See [alerts](./configuration.md#alerts).
 
 **Account** (also in the account menu, top right, as **Password and two-factor**)
 

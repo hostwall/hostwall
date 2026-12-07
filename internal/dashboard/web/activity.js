@@ -34,6 +34,7 @@ const ACTIONS = {
   'settings.error_page': ['Changed error page', 'fileWarn', ''],
   'settings.challenge': ['Changed visitor check', 'shield', ''],
   'settings.bans': ['Changed automatic bans', 'ban', ''],
+  'settings.alerts': ['Changed alerts', 'send', ''],
   'settings.under_attack': ['Under attack mode', 'shield', 'warn'],
   'site.flood': ['Flood detected', 'zap', 'bad'],
   'site.flood_end': ['Stopped flood protection', 'shield', ''],

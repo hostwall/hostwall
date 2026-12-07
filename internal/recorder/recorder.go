@@ -32,6 +32,10 @@ type Outcome struct {
 // Recorder buffers events and counters. All methods are safe for
 // concurrent use; Request and Event never block.
 type Recorder struct {
+	// OnBlocked, when set, is told about every blocked request (for attack
+	// alerts). It must be fast and must not block.
+	OnBlocked func(site, category string)
+
 	db  *storage.DB
 	log *slog.Logger
 
@@ -134,6 +138,9 @@ func (r *Recorder) Request(o Outcome) {
 // Event queues a security event. If the queue is full (for example during a
 // flood) the event is dropped and counted rather than slowing requests.
 func (r *Recorder) Event(e storage.Event) {
+	if r.OnBlocked != nil && e.Action == storage.ActionBlocked {
+		r.OnBlocked(e.Site, e.Category)
+	}
 	select {
 	case r.events <- e:
 	default:

@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/hostwall/hostwall/internal/alerts"
 	"github.com/hostwall/hostwall/internal/auth"
 	"github.com/hostwall/hostwall/internal/bots"
 	"github.com/hostwall/hostwall/internal/config"
@@ -53,6 +54,7 @@ type Server struct {
 	dnsbl     *feeds.DNSBL
 	banner    *proxy.Banner
 	health    *proxy.Health
+	alerts    *alerts.Manager
 	certs     *tlsmgr.Manager
 	handler   *proxy.Handler
 	transport *http.Transport
@@ -120,11 +122,12 @@ func Run(ctx context.Context, o Options) error {
 	defer func() { stopRec(); <-recDone }()
 
 	s.health = proxy.NewHealth(log)
-	go s.health.Run(ctx)
 
 	if cfg.Server.HTTPS != "off" {
 		s.certs = tlsmgr.New(cfg.Server.DataDir, cfg.TLS, log)
 	}
+	s.startAlerts(ctx)
+	go s.health.Run(ctx)
 
 	if cfg.Path != "" {
 		log.Info("loaded config", "path", cfg.Path)
@@ -239,6 +242,7 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 	if err != nil {
 		return nil, err
 	}
+	s.applyAlerts(ctx, cfg)
 	logOn, logDays := requestLogSettings(ctx, cfg, s.db)
 	s.rec.SetRequestLog(logOn)
 	tlsSites := map[string]bool{}
@@ -371,6 +375,10 @@ func (s *Server) floodStarted(site string, threshold int) {
 	defer cancel()
 	_ = s.db.AddAudit(ctx, storage.AuditEntry{Actor: "HostWall", Action: "site.flood", Target: site,
 		Details: fmt.Sprintf("more than %d requests a second: checking every visitor for %d minutes", threshold, int(proxy.FloodHold.Minutes()))})
+	s.alerts.Notify(alerts.Alert{Event: config.AlertFlood, Severity: "warning", Site: site,
+		Title: fmt.Sprintf("Flood on %s", site),
+		Text: fmt.Sprintf("%s got more than %d requests a second, so HostWall checks every visitor for the next %d minutes.",
+			site, threshold, int(proxy.FloodHold.Minutes()))})
 }
 
 // unban lets an address's counts start afresh when its ban is removed.
@@ -505,7 +513,7 @@ func (s *Server) Certs() *tlsmgr.Manager { return s.certs }
 func (s *Server) watch(ctx context.Context) {
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
-	var lastBeat, lastPrune time.Time
+	var lastBeat, lastPrune, lastExpiry time.Time
 	for {
 		select {
 		case <-ctx.Done():
@@ -533,6 +541,14 @@ func (s *Server) watch(ctx context.Context) {
 			if now.Sub(lastBeat) >= 10*time.Second {
 				lastBeat = now
 				_ = s.db.SetSetting(ctx, storage.KeyHeartbeat, now.UTC().Format(time.RFC3339))
+			}
+			// The first check waits a minute so certificates load first.
+			if lastExpiry.IsZero() {
+				lastExpiry = now.Add(time.Minute - 24*time.Hour)
+			}
+			if now.Sub(lastExpiry) >= 24*time.Hour {
+				lastExpiry = now
+				s.checkExpiry()
 			}
 			if now.Sub(lastPrune) >= time.Hour {
 				lastPrune = now
@@ -727,6 +743,7 @@ func (s *Server) listen(cfg *config.Config) ([]*listener, error) {
 		dash := dashboard.New(dashboard.Options{
 			DB: s.db, Backend: s, Log: s.log, Version: s.opts.Version,
 			SecureCookies: *cfg.Server.DashboardTLS, OnPasswordChanged: s.onPasswordChanged, OnUnban: s.unban,
+			OnSignIn: s.signedIn, Alerts: s.alerts,
 			Geo: s.geo, ASN: s.asn, Feeds: s.feeds, Live: s.rec.Live, LatestRelease: latestRelease(cfg),
 		})
 		var tc *tls.Config

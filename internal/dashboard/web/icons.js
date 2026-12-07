@@ -77,6 +77,7 @@ const ICONS = {
   shield: [P('M12 2.8 4.5 5.6v6.1c0 4.6 3.1 8.4 7.5 9.6 4.4-1.2 7.5-5 7.5-9.6V5.6L12 2.8Z')],
   book: [P('M4.5 5.5A2 2 0 0 1 6.5 3.5H19.5v14H6.5a2 2 0 0 0-2 2V5.5Z'), P('M4.5 19.5a2 2 0 0 0 2 2h13v-4'), P('M9 8h6')],
   inbox: [P('M3.5 13.5h5l1.5 2.5h4l1.5-2.5h5'), P('M6.2 5.5h11.6l2.7 8V18a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-4.5l2.7-8Z')],
+  send: [P('M20.5 3.5 10 14'), P('M20.5 3.5 14 20.5l-4-6.5-6.5-4 17-6.5Z')],
 };
 
 /** icon returns an inline SVG icon. Decorative unless a label is given. */
