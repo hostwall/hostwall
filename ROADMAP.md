@@ -83,7 +83,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 - [ ] Users and roles; audit log of admin actions *Audit log is done.*
 - [ ] Visual rule builder; rule packs: WordPress, Magento, Laravel, Next.js, API *App rules for WordPress/WooCommerce, Magento, Drupal, Joomla, PrestaShop, OpenCart, Laravel and Nextcloud are done.*
 - [ ] Bots page and access-control pages in the dashboard *Access rules page is done.*
-- [ ] Package repos: apt, yum, Homebrew, winget, Scoop
+- [ ] Package repos: apt, yum, Homebrew, winget, Scoop *.deb and .rpm packages ship with every release (v1.1); Homebrew, Scoop and winget manifests are generated and wait for their repositories.*
 - [ ] GitHub Sponsors and Open Collective live
 - [ ] **Big launch:** Show HN, Product Hunt, Reddit
 

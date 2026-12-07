@@ -29,6 +29,90 @@ archives:
         formats: [zip]
     files: [LICENSE, README.md, CHANGELOG.md, examples/hostwall.yaml, packaging/systemd/hostwall.service]
 
+nfpms:
+  # .deb and .rpm packages: binary in /usr/bin, systemd service, hostwall user.
+  - id: packages
+    package_name: hostwall
+    file_name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    ids: [hostwall]
+    vendor: HostWall
+    homepage: https://www.hostwall.io
+    maintainer: HostWall <https://github.com/hostwall/hostwall>
+    description: |-
+      Open-source self-hosted web application firewall.
+      Reverse proxy with the OWASP Core Rule Set, automatic HTTPS and a
+      built-in dashboard, in one binary.
+    license: Apache-2.0
+    section: net
+    formats: [deb, rpm]
+    bindir: /usr/bin
+    contents:
+      - src: packaging/nfpm/hostwall.service
+        dst: /usr/lib/systemd/system/hostwall.service
+      - src: packaging/nfpm/hostwall.yaml
+        dst: /etc/hostwall/hostwall.yaml
+        type: config|noreplace
+        file_info:
+          mode: 0644
+      - dst: /etc/hostwall
+        type: dir
+        file_info:
+          mode: 0755
+    scripts:
+      preinstall: packaging/nfpm/preinstall.sh
+      postinstall: packaging/nfpm/postinstall.sh
+      preremove: packaging/nfpm/preremove.sh
+      postremove: packaging/nfpm/postremove.sh
+
+# Homebrew, Scoop and winget manifests are generated into dist/ but not
+# published yet (skip_upload: true). To publish, create the repositories,
+# add a token secret, and set skip_upload to false: see packaging/README.md.
+homebrew_casks:
+  - name: hostwall
+    ids: [default]
+    homepage: https://www.hostwall.io
+    description: Open-source self-hosted web application firewall
+    license: Apache-2.0
+    skip_upload: true
+    repository:
+      owner: hostwall
+      name: homebrew-tap
+      token: '{{ index .Env "HOSTWALL_TAP_TOKEN" }}'
+
+scoops:
+  - name: hostwall
+    ids: [default]
+    homepage: https://www.hostwall.io
+    description: Open-source self-hosted web application firewall
+    license: Apache-2.0
+    skip_upload: true
+    repository:
+      owner: hostwall
+      name: scoop-bucket
+      token: '{{ index .Env "HOSTWALL_TAP_TOKEN" }}'
+
+winget:
+  - name: HostWall
+    package_identifier: HostWall.HostWall
+    publisher: HostWall
+    publisher_url: https://www.hostwall.io
+    short_description: Open-source self-hosted web application firewall
+    license: Apache-2.0
+    homepage: https://www.hostwall.io
+    ids: [default]
+    skip_upload: true
+    repository:
+      owner: hostwall
+      name: winget-pkgs
+      branch: "hostwall-{{ .Version }}"
+      token: '{{ index .Env "HOSTWALL_TAP_TOKEN" }}'
+      pull_request:
+        enabled: true
+        base:
+          owner: microsoft
+          name: winget-pkgs
+          branch: master
+
 checksum:
   name_template: checksums.txt
 

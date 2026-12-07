@@ -5,6 +5,7 @@ HostWall is a single binary. Pick the method that suits you:
 | Method | Best for |
 | --- | --- |
 | [Install script](#install-script-linux-and-macos) | Linux servers with systemd (recommended) |
+| [.deb and .rpm packages](#debian-ubuntu-fedora-and-rhel-packages) | Debian, Ubuntu, Fedora and RHEL, if you prefer your package manager |
 | [Docker](#docker) | Hosts that already run everything in containers |
 | [Manual binary](#manual-binary-install) | Linux without systemd, or if you prefer to see every step |
 | [Build from source](#build-from-source) | Development, or platforms without a release build |
@@ -89,6 +90,21 @@ curl -fsSL https://www.hostwall.io/install | sh -s -- uninstall --purge
 Or by hand: `sudo systemctl disable --now hostwall`, remove `/etc/systemd/system/hostwall.service` and `/usr/local/bin/hostwall`, then (for a full removal) `/etc/hostwall`, `/var/lib/hostwall` and the `hostwall` user.
 
 ---
+
+## Debian, Ubuntu, Fedora and RHEL packages
+
+Each release has `.deb` and `.rpm` packages for x86-64 and ARM64 on the [releases page](https://github.com/hostwall/hostwall/releases). They set up the same service, user and folders as the install script, with the binary in `/usr/bin/hostwall`.
+
+```sh
+# Debian, Ubuntu
+curl -fLO https://github.com/hostwall/hostwall/releases/download/v<version>/hostwall_<version>_linux_amd64.deb
+sudo apt install ./hostwall_<version>_linux_amd64.deb
+
+# Fedora, RHEL, Rocky, Alma
+sudo dnf install https://github.com/hostwall/hostwall/releases/download/v<version>/hostwall_<version>_linux_amd64.rpm
+```
+
+The package starts HostWall and prints where the initial admin password is. To upgrade, install the newer package the same way; `hostwall upgrade` points you to it instead of replacing the binary. Removing the package (`sudo apt remove hostwall`) keeps your config and data; `sudo apt purge hostwall` deletes them. An apt and dnf repository, for updates with `apt upgrade`, is planned.
 
 ## Docker
 

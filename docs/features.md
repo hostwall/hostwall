@@ -97,7 +97,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | Linux x86 / ARM | ✅ / ✅ | ✅ / ✅ | Phase 1 |
 | Windows, macOS | ➖ | ➖ | Phase 1 |
 | Docker | required | recommended | Phase 1, optional |
-| Install script / packages | script | packages | Phase 1 script, Phase 2 packages |
+| Install script / packages | script | packages | ✅ Script, .deb and .rpm (v1.1); Homebrew, Scoop, winget next |
 | One-click VPS images, self-hosting templates | ? | ? | Phase 4 |
 
 ## Benchmark

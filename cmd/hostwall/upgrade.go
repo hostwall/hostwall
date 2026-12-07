@@ -90,6 +90,9 @@ func cmdUpgrade(args []string, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "You're up to date.")
 		return nil
 	}
+	if self, err := os.Executable(); err == nil && self == "/usr/bin/hostwall" {
+		return fmt.Errorf("HostWall was installed from a .deb or .rpm package: upgrade it with your package manager, for example `sudo apt install ./hostwall_%s_linux_%s.deb` with the package from %s", strings.TrimPrefix(rel.Tag, "v"), runtime.GOARCH, rel.URL)
+	}
 	if !*yes && !confirm(stdout, fmt.Sprintf("Upgrade hostwall %s to %s?", cur, rel.Tag)) {
 		return errors.New("cancelled")
 	}
