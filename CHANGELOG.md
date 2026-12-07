@@ -9,6 +9,10 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 - **Brotli compression:** responses are compressed with Brotli when the browser accepts it (every current browser does), and with gzip otherwise. Brotli makes text responses smaller than gzip at a similar CPU cost. Nothing to configure: `compress: true` covers both.
 - **Fuzz tests** for the config loader, size, upstream, header and trusted-proxy parsers, the client IP logic, return addresses, rule paths, challenge tokens and compression. They run with `go test` and for five minutes each in a weekly CI job.
 
+### Changed
+
+- **Forms and JSON bodies are checked about twice as fast.** A rule now skips its regular expression when the text lacks a word the expression needs. A 900-field JSON body took about 590 ms of CPU before and about 290 ms now; a 100-field body 49 ms before, 28 ms now. Detection is unchanged: a test runs attacks and normal values through the rules with and without this shortcut and requires the same result.
+
 ### Fixed
 
 - A size such as `max_body: 99999999999GB` overflowed instead of being refused.

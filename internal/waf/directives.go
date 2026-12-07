@@ -53,6 +53,7 @@ SecRequestBodyLimit %d
 SecRequestBodyInMemoryLimit %d
 SecRequestBodyLimitAction ProcessPartial
 SecRequestBodyJsonDepthLimit 1024
+SecRxPreFilter On
 SecResponseBodyAccess Off
 SecAuditEngine Off
 SecRule REQUEST_HEADERS:Content-Type "^(?:application(?:/soap\+|/)|text/)xml" "id:200000,phase:1,t:none,t:lowercase,pass,nolog,ctl:requestBodyProcessor=XML"

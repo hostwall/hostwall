@@ -16,7 +16,7 @@ HostWall is a single Go process with a built-in SQLite database, so there are no
 
 Honest numbers:
 
-- **Latency:** HostWall adds about 2–3 ms to a clean request on a small VPS. Requests with large forms or JSON bodies take longer, because every field is checked against the rules.
+- **Latency:** HostWall adds about 2–3 ms to a clean request on a small VPS. Requests with large forms or JSON bodies take longer, because every field is checked against the rules: about 30 ms for a 100-field JSON body on a laptop CPU. Bodies are checked a few at a time, so a flood of large bodies cannot take all the CPU.
 - **Memory:** the target is under 128 MB for a small site. The compiled OWASP Core Rule Set is the largest part. The **Settings** page shows HostWall's current memory use.
 - **Reloads:** each configuration change (a new site, an "Allow this" exception) recompiles the rule set in the background. The log line `configuration applied ... waf_compile=...` shows how long that took. Requests keep flowing while it happens.
 

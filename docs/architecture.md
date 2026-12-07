@@ -73,7 +73,7 @@
    └──► event ─► storage ─► dashboard · alerts · metrics
 ```
 
-Performance targets: about 2–3 ms added for clean requests on a small VPS, more for large form or JSON bodies (every field is checked), under 128 MB RAM for a small site. Measured on a 2-core laptop CPU (2026-12-06): 2.7 ms added per clean GET, about 1,200 clean requests a second, 65 MB idle.
+Performance targets: about 2–3 ms added for clean requests on a small VPS, more for large form or JSON bodies (every field is checked), under 128 MB RAM for a small site. Measured on a 2-core laptop CPU (2026-12-06): 2.7 ms added per clean GET, about 1,200 clean requests a second, 65 MB idle. Since v1.1 the rules skip a regular expression when the text lacks a word that the expression needs (Coraza's regex prefilter), which halves the time for form and JSON bodies: a JSON body with about 900 fields went from about 590 ms to about 290 ms of CPU on the same laptop, a 100-field body from 49 ms to 28 ms. A test checks that the same rules match with and without the prefilter.
 
 Failure handling: each site chooses **fail open** (serve traffic if inspection errors or times out) or **fail closed** (block). Inspection has per-request time and body-size limits.
 
