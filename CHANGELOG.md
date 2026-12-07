@@ -7,6 +7,11 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 ### Added
 
 - **Brotli compression:** responses are compressed with Brotli when the browser accepts it (every current browser does), and with gzip otherwise. Brotli makes text responses smaller than gzip at a similar CPU cost. Nothing to configure: `compress: true` covers both.
+- **Fuzz tests** for the config loader, size, upstream, header and trusted-proxy parsers, the client IP logic, return addresses, rule paths, challenge tokens and compression. They run with `go test` and for five minutes each in a weekly CI job.
+
+### Fixed
+
+- A size such as `max_body: 99999999999GB` overflowed instead of being refused.
 
 ## [1.0.1] - 2026-12-06
 

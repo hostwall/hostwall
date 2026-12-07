@@ -1,0 +1,41 @@
+name: Fuzz
+
+on:
+  schedule:
+    - cron: "0 3 * * 1" # weekly, Monday 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { pkg: ./internal/proxy/, target: FuzzSafeReturn }
+          - { pkg: ./internal/proxy/, target: FuzzCleanRulePath }
+          - { pkg: ./internal/proxy/, target: FuzzChooseEncoding }
+          - { pkg: ./internal/proxy/, target: FuzzCompressRoundTrip }
+          - { pkg: ./internal/proxy/, target: FuzzClientIP }
+          - { pkg: ./internal/proxy/, target: FuzzChallengeToken }
+          - { pkg: ./internal/config/, target: FuzzLoad }
+          - { pkg: ./internal/config/, target: FuzzParseByteSize }
+          - { pkg: ./internal/config/, target: FuzzParseUpstream }
+          - { pkg: ./internal/config/, target: FuzzParseHeaderRules }
+          - { pkg: ./internal/config/, target: FuzzParseTrustedProxies }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Fuzz ${{ matrix.target }}
+        run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 5m ${{ matrix.pkg }}
+      - name: Keep the failing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: "**/testdata/fuzz/**"
