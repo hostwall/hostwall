@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -84,6 +85,28 @@ type TLS struct {
 	Email   string `yaml:"email" json:"email"`
 	Staging bool   `yaml:"staging" json:"staging"` // use Let's Encrypt staging (for testing)
 	CA      string `yaml:"ca" json:"ca"`           // custom ACME directory URL
+	// DNS uses the DNS challenge, which wildcard certificates need and
+	// which works without port 80. nil: the HTTP challenge on port 80.
+	DNS *DNSChallenge `yaml:"dns,omitempty" json:"dns,omitempty"`
+}
+
+// DNSChallenge is the DNS provider HostWall creates challenge records with.
+type DNSChallenge struct {
+	Provider string `yaml:"provider" json:"provider"` // cloudflare
+	// APIToken is the provider's API token; HOSTWALL_DNS_API_TOKEN is used
+	// when it is empty, to keep the token out of the file.
+	APIToken string `yaml:"api_token,omitempty" json:"-"`
+}
+
+// DNSProviders are the DNS providers HostWall supports for the DNS challenge.
+var DNSProviders = []string{"cloudflare"}
+
+// Token returns the API token, from the file or the environment.
+func (d *DNSChallenge) Token() string {
+	if d.APIToken != "" {
+		return d.APIToken
+	}
+	return os.Getenv("HOSTWALL_DNS_API_TOKEN")
 }
 
 // Challenge providers.
@@ -983,6 +1006,14 @@ func (c *Config) Validate() error {
 	}
 	if c.Server.BodyInspect < 1024 {
 		errs = append(errs, fmt.Errorf("server.body_inspect_limit must be at least 1KB"))
+	}
+	if d := c.TLS.DNS; d != nil {
+		switch {
+		case !slices.Contains(DNSProviders, d.Provider):
+			errs = append(errs, fmt.Errorf("tls.dns.provider must be one of %s, not %q", strings.Join(DNSProviders, ", "), d.Provider))
+		case d.Token() == "":
+			errs = append(errs, errors.New("tls.dns needs api_token, or the HOSTWALL_DNS_API_TOKEN environment variable"))
+		}
 	}
 	if err := c.Challenge.Validate(); err != nil {
 		errs = append(errs, err)

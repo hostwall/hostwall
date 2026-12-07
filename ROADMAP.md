@@ -78,7 +78,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 - [x] Automatic ban for bad behaviour (many 4xx, scanners) *Attacks and 404s per address within a window; temporary block rules.*
 - [x] Password gate (basic auth) per site or path
 - [ ] Load balancing with health checks; HTTP/3 *Health checks and failover are done.*
-- [ ] DNS challenge and wildcard certificates; custom certificates *Your own certificates (files or dashboard upload) are done.*
+- [x] DNS challenge and wildcard certificates (Cloudflare); custom certificates *More DNS providers later.*
 - [ ] CORS settings; custom block and error pages; redirects; Brotli *All done except Brotli.*
 - [ ] Users and roles; audit log of admin actions *Audit log is done.*
 - [ ] Visual rule builder; rule packs: WordPress, Magento, Laravel, Next.js, API *App rules for WordPress/WooCommerce, Magento, Drupal, Joomla, PrestaShop, OpenCart, Laravel and Nextcloud are done.*

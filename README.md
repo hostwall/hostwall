@@ -82,7 +82,7 @@ Figures for other products are approximate, from their public docs. HostWall's R
 
 ### Coming next
 
-Alerts (email, Slack, webhooks), flood protection and an "I'm under attack" switch, proof-of-work bot challenges, verified good bots and AI-crawler controls, app health checks, wildcard certificates, then an open semantic engine and a public benchmark. Full list: [docs/features.md](./docs/features.md).
+Alerts (email, Slack, webhooks), flood protection and an "I'm under attack" switch, proof-of-work bot challenges, verified good bots and AI-crawler controls, app health checks, then an open semantic engine and a public benchmark. Full list: [docs/features.md](./docs/features.md).
 
 ## Documentation
 

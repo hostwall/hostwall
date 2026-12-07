@@ -43,7 +43,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | Feature | SafeLine | BunkerWeb | open-appsec | HostWall |
 | --- | --- | --- | --- | --- |
 | Automatic Let's Encrypt (HTTP challenge) | ✅ | ✅ | ➖ | Phase 1, zero config |
-| DNS challenge and wildcard certificates | ? | ✅ | ➖ | Phase 2 |
+| DNS challenge and wildcard certificates | ? | ✅ | ➖ | ✅ Cloudflare (v1.1); more providers later |
 | Custom certificates | ✅ | ✅ | ✅ | ✅ Per site, from files or the dashboard |
 | Security headers (HSTS, CSP, frame options, cookie flags) | ? | ✅ | ➖ | Phase 1 presets |
 | CORS | ? | ✅ | ➖ | ✅ Per site and path, preflights answered by HostWall |

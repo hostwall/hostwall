@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/caddyserver/certmagic"
+	"github.com/libdns/cloudflare"
 	"go.uber.org/zap"
 
 	"github.com/hostwall/hostwall/internal/config"
@@ -71,12 +72,19 @@ func New(dataDir string, tc config.TLS, log *slog.Logger) *Manager {
 	if tc.CA != "" {
 		ca = tc.CA
 	}
-	m.issuer = certmagic.NewACMEIssuer(m.cfg, certmagic.ACMEIssuer{
+	issuer := certmagic.ACMEIssuer{
 		CA:     ca,
 		Email:  tc.Email,
 		Agreed: true,
 		Logger: zap.NewNop(),
-	})
+	}
+	if tc.DNS != nil {
+		issuer.DNS01Solver = &certmagic.DNS01Solver{DNSManager: certmagic.DNSManager{
+			DNSProvider: dnsProvider(tc.DNS),
+			Logger:      zap.NewNop(),
+		}}
+	}
+	m.issuer = certmagic.NewACMEIssuer(m.cfg, issuer)
 	m.cfg.Issuers = []certmagic.Issuer{m.issuer}
 	return m
 }
@@ -267,4 +275,13 @@ func ParsePair(certPEM, keyPEM []byte) (*tls.Certificate, error) {
 // Covers reports whether a certificate is valid for host.
 func Covers(c *tls.Certificate, host string) bool {
 	return c != nil && c.Leaf != nil && c.Leaf.VerifyHostname(host) == nil
+}
+
+// dnsProvider returns the libdns provider for the DNS challenge.
+func dnsProvider(d *config.DNSChallenge) certmagic.DNSProvider {
+	switch d.Provider {
+	case "cloudflare":
+		return &cloudflare.Provider{APIToken: d.Token()}
+	}
+	return nil // refused by config validation
 }

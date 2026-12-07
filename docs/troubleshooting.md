@@ -142,7 +142,7 @@ HostWall checks request bodies (forms, JSON) a few at a time. When it is flooded
 - Requests to the server's bare IP address always get this page. That's expected.
 - Add the hostname (for example `www.example.com`) to the site's `aliases`.
 - Behind another proxy, make sure it passes the original `Host` header.
-- Wildcards such as `*.example.com` don't match yet. List each hostname.
+- A wildcard such as `*.example.com` matches one level of subdomain only (`shop.example.com`, not `a.b.example.com` or `example.com`).
 - If you defined the site in the dashboard *and* the file with the same hostname, the file wins; look for `skipping dashboard site` in the log.
 
 ## All requests come from the same IP

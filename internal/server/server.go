@@ -234,7 +234,7 @@ func (s *Server) build(ctx context.Context, cfg *config.Config) (*proxy.Table, e
 		Transport: s.transport, Recorder: s.rec, Log: s.log,
 		AccessRules: access, BlockPages: pages, Lookups: s.lookups(access), Challenger: challenger,
 		UnderAttackUntil: attackUntil, OnFlood: s.floodStarted, Bots: s.botVerifier(), Banner: s.banLimits(ctx, cfg),
-		CustomCertHosts: ownHosts, Health: s.health, ErrorPages: errorPages,
+		CustomCertHosts: ownHosts, Wildcards: cfg.TLS.DNS != nil, Health: s.health, ErrorPages: errorPages,
 	})
 	if err != nil {
 		return nil, err
