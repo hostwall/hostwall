@@ -73,6 +73,8 @@ jobs:
         run: HOSTWALL_BASE_URL=http://127.0.0.1:8000 HOSTWALL_VERSION="v$VERSION" sh scripts/install.sh && systemctl is-active hostwall
       - name: Health checks
         run: |
+          # The dashboard starts listening a moment after the install script returns.
+          for i in $(seq 1 30); do curl -fsS -k https://127.0.0.1:9443/healthz && break; sleep 1; done
           curl -fsS -k https://127.0.0.1:9443/healthz
           sudo hostwall health
       - name: Service log
