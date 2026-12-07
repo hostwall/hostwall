@@ -79,7 +79,15 @@ const SETTINGS_TABS = [
   ['security', 'Visitor checks & bans', 'How visitors are checked, and when bad addresses are banned. Turn them on per site on the Sites page.'],
   ['pages', 'Block & error pages', 'What visitors see when HostWall answers instead of your app.'],
   ['account', 'Account', 'Your sign-in: password and two-factor sign-in.'],
+  ['users', 'Users', 'Who can sign in to this dashboard, and what they can do.'],
 ];
+
+const ROLES = {
+  admin: ['Admin', 'Everything, including managing users'],
+  editor: ['Editor', 'Change sites, rules and settings; not users'],
+  viewer: ['Viewer', 'Look only; can change their own password and 2FA'],
+};
+const roleName = (r) => ROLES[r]?.[0] || 'Admin';
 
 export async function renderSettings(main, ctx, { signOut, params }) {
   const info = h('div', { class: 'stack' }, skeleton('lines', 6), skeleton('lines', 4));
@@ -96,10 +104,11 @@ export async function renderSettings(main, ctx, { signOut, params }) {
             h('span', { class: 'avatar avatar-lg', 'aria-hidden': 'true' }, userName(ctx)[0].toUpperCase()),
             h('div', { class: 'account-text' },
               h('div', { class: 'truncate' }, userName(ctx)),
-              h('div', { class: 'muted small' }, 'Administrator'))),
+              h('div', { class: 'muted small' }, roleName(ctx.state.user?.role)))),
           h('button', { class: 'btn btn-block', type: 'button', onClick: signOut }, icon('logout', { size: 14 }), 'Sign out')),
         securityCard(ctx)),
       passwordCard()),
+    users: h('div', { class: 'stack' }, usersCard(ctx)),
   };
   let current = SETTINGS_TABS.some(([id]) => id === params?.get('tab')) ? params.get('tab') : 'general';
   const sub = h('p', { class: 'page-sub' });
@@ -778,4 +787,103 @@ function disable2fa(ctx, done) {
     h('div', { class: 'field' }, h('div', { class: 'label' }, 'Authentication code'), code.el),
     h('div', { class: 'form-actions' }, h('button', { class: 'btn', type: 'button', onClick: close }, 'Cancel'), btn));
   }, { iconName: 'unlock' });
+}
+
+// ---------- users ----------
+
+/** usersCard lists dashboard users; admins add users, change roles, reset passwords and remove users. */
+function usersCard(ctx) {
+  const card = h('section', { class: 'card card-pad' });
+  const isAdmin = (ctx.state.user?.role || 'admin') === 'admin';
+  const roleHelp = h('ul', { class: 'muted small' },
+    Object.values(ROLES).map(([name, text]) => h('li', null, h('strong', null, name), `: ${text}`)));
+  if (!isAdmin) {
+    clear(card, h('h2', { class: 'h-sm' }, 'Users'),
+      h('p', { class: 'small' }, `You are signed in as ${roleName(ctx.state.user?.role).toLowerCase()}. Only admins can add or change users.`), roleHelp);
+    return card;
+  }
+
+  // Shows a new first password once, with a copy button.
+  const showPassword = (title, name, pw) => openDialog(title, (close) => [
+    h('p', { class: 'small' }, `Give ${name} this password. They must choose their own the first time they sign in. It isn’t shown again.`),
+    h('div', { class: 'secret-row' }, h('code', { class: 'mono' }, pw), copyButton(() => pw, 'Copy password')),
+    h('div', { class: 'form-actions' }, h('button', { class: 'btn btn-primary', type: 'button', onClick: close }, 'Done')),
+  ], { iconName: 'key' });
+
+  async function load() {
+    let users;
+    try {
+      users = (await api('/api/users')).users;
+    } catch (err) {
+      clear(card, errorBox(err));
+      return;
+    }
+    if (!ctx.alive) return;
+    const rows = users.map((u) => {
+      const sel = h('select', { class: 'select select-sm', 'aria-label': `Role of ${u.username}` },
+        Object.entries(ROLES).map(([id, [name]]) => h('option', { value: id, selected: id === u.role }, name)));
+      sel.addEventListener('change', async () => {
+        try {
+          await api(`/api/users/${u.id}`, { method: 'PUT', body: { role: sel.value } });
+          toast(`${u.username} is now ${roleName(sel.value).toLowerCase()}`, 'success');
+        } catch (err) { reportError(err); }
+        load();
+      });
+      const reset = h('button', { class: 'btn btn-sm', type: 'button', disabled: u.you, title: u.you ? 'Change your own password under Account' : null }, 'New password');
+      reset.addEventListener('click', async () => {
+        if (!await confirmDialog({ title: `New password for ${u.username}?`, text: 'Their current password and two-factor sign-in stop working, and they are signed out everywhere.', confirm: 'Make new password' })) return;
+        try {
+          const r = await api(`/api/users/${u.id}/reset`, { method: 'POST', body: {} });
+          showPassword('New password', r.username, r.password);
+        } catch (err) { reportError(err); }
+        load();
+      });
+      const del = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', disabled: u.you, 'aria-label': `Remove ${u.username}` }, icon('trash', { size: 14 }));
+      del.addEventListener('click', async () => {
+        if (!await confirmDialog({ title: `Remove ${u.username}?`, text: 'They are signed out and can no longer sign in.', confirm: 'Remove' })) return;
+        try {
+          await api(`/api/users/${u.id}`, { method: 'DELETE' });
+          toast(`Removed ${u.username}`, 'success');
+        } catch (err) { reportError(err); }
+        load();
+      });
+      return h('tr', null,
+        h('td', { 'data-label': 'User' }, h('strong', null, u.username), u.you ? h('span', { class: 'muted small' }, ' (you)') : null,
+          u.must_change_password ? h('div', { class: 'muted small' }, 'Hasn’t signed in yet') : null),
+        h('td', { 'data-label': 'Role' }, sel),
+        h('td', { 'data-label': '2FA' }, u.totp_enabled ? badge('ok', 'On') : badge('off', 'Off')),
+        h('td', { 'data-label': 'Added' }, relTime(u.created_at)),
+        h('td', { 'data-label': '', class: 'row-actions' }, reset, del));
+    });
+
+    const name = h('input', { type: 'text', autocomplete: 'off', required: true, placeholder: 'alex or alex@example.com', maxlength: 64 });
+    const role = h('select', { class: 'select' }, Object.entries(ROLES).map(([id, [n]]) => h('option', { value: id, selected: id === 'viewer' }, n)));
+    const err = formError();
+    const add = h('button', { class: 'btn btn-primary', type: 'submit' }, icon('plus', { size: 14 }), 'Add user');
+    const form = h('form', {
+      class: 'form',
+      onSubmit: (e) => {
+        e.preventDefault();
+        showFormError(err, null);
+        busy(add, async () => {
+          try {
+            const r = await api('/api/users', { method: 'POST', body: { username: name.value, role: role.value } });
+            showPassword('User added', r.username, r.password);
+            load();
+          } catch (ex) { showFormError(err, ex); }
+        });
+      },
+    }, h('h3', { class: 'h-sm' }, 'Add a user'), err, field('User name', name), field('Role', role), h('div', { class: 'form-actions' }, add));
+
+    clear(card,
+      h('h2', { class: 'h-sm' }, 'Users'),
+      h('div', { class: 'table-scroll' }, h('table', { class: 'table' },
+        h('thead', null, h('tr', null, ['User', 'Role', '2FA', 'Added', ''].map((t) => h('th', null, t)))),
+        h('tbody', null, rows))),
+      roleHelp,
+      form);
+  }
+  clear(card, skeleton('table', 3));
+  load();
+  return card;
 }

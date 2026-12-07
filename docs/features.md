@@ -77,7 +77,7 @@ Competitor data comes from public docs and reviews as of December 2026 and may b
 | Prometheus metrics | ? | 💰 | ? | ✅ | Phase 1 |
 | One-file backup and restore | ? | ✅ | ➖ | ➖ | Phase 1 |
 | Signed upgrade with rollback | ➖ | ➖ | ➖ | ➖ | Phase 1 |
-| Users and roles, audit log | ? | 💰 | ✅ | ✅ | Audit log now; users and roles Phase 2 |
+| Users and roles, audit log | ? | 💰 | ✅ | ✅ | ✅ Admin, editor and viewer roles (v1.1), audit log |
 | Alerts (Slack, Discord, Telegram, email, webhook) | ? | ✅ webhook | ? | ✅ | Phase 3 |
 | Reports (weekly email) | ? | 💰 | ? | ✅ | Phase 3 |
 | S3 backup | ? | 💰 | ➖ | ➖ | Phase 3 |

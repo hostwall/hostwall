@@ -192,7 +192,7 @@ The page shows how many entries match. **Export CSV** downloads them (up to 10,0
 
 ## Settings and security
 
-The Settings page has four tabs. Each can be linked to directly, for example `#/settings?tab=account`.
+The Settings page has five tabs. Each can be linked to directly, for example `#/settings?tab=account`.
 
 **General**
 
@@ -213,6 +213,23 @@ The Settings page has four tabs. Each can be linked to directly, for example `#/
 - **Change password:** changing your password signs out your other sessions. The password must be at least 10 characters.
 - **Two-factor sign-in:** click **Turn on two-factor sign-in**, scan the QR code with an authenticator app (or type the setup key), and enter the 6-digit code. Once it's on, every sign-in asks for a code. Turning it off needs your password and a current code.
 - **Sign out.**
+
+**Users**
+
+Everyone who signs in to the dashboard has their own account and one of three roles:
+
+| Role | Can |
+|---|---|
+| **Admin** | Everything, including adding, changing and removing users |
+| **Editor** | Change sites, access rules, exceptions and settings, and use Under attack mode; not manage users |
+| **Viewer** | See every page; change only their own password and two-factor sign-in |
+
+- **Add a user:** enter a user name (such as `alex` or an email address) and a role. HostWall shows a first password once; give it to the person, who must choose their own at the first sign-in.
+- **Role:** change it in the list. There is always at least one admin: the last one can't be changed or removed.
+- **New password:** for someone who lost their password or phone. Their old password and two-factor sign-in stop working and they are signed out everywhere; HostWall shows a new first password.
+- **Remove:** signs the user out and deletes the account. You can't remove yourself.
+
+Every change is recorded on the Activity page. Accounts from before v1.1 are admins. If no admin can sign in, `hostwall admin reset` on the server gives `admin` a new password and the admin role (see [CLI](./cli.md#admin-reset)).
 
 ### Block page
 

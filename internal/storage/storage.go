@@ -6,6 +6,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -45,7 +46,8 @@ CREATE TABLE IF NOT EXISTS users (
   pass_hash    TEXT NOT NULL,
   totp_secret  TEXT NOT NULL,
   created_at   INTEGER NOT NULL,
-  must_change  INTEGER NOT NULL DEFAULT 0
+  must_change  INTEGER NOT NULL DEFAULT 0,
+  role         TEXT NOT NULL DEFAULT 'admin'
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -171,6 +173,7 @@ func Open(dataDir string) (*DB, error) {
 	// Columns added after the first schema; "duplicate column" means done.
 	for _, m := range []string{
 		`ALTER TABLE users ADD COLUMN must_change INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'`,
 		`ALTER TABLE requests ADD COLUMN country TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE events ADD COLUMN country TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE access_rules ADD COLUMN country TEXT NOT NULL DEFAULT ''`,
@@ -396,8 +399,22 @@ type User struct {
 	PassHash   string
 	TOTPSecret string // empty when 2FA is off
 	CreatedAt  time.Time
-	MustChange bool // the password is the generated initial one
+	MustChange bool   // the password is the generated initial one
+	Role       string // RoleAdmin, RoleEditor or RoleViewer
 }
+
+// Dashboard roles. Accounts made before roles existed are admins.
+const (
+	RoleAdmin  = "admin"  // everything, including managing users
+	RoleEditor = "editor" // change sites, rules and settings; not users
+	RoleViewer = "viewer" // look only; change their own password and 2FA
+)
+
+// ValidRole reports whether r is a role.
+func ValidRole(r string) bool { return r == RoleAdmin || r == RoleEditor || r == RoleViewer }
+
+// CanEdit reports whether the user may change settings.
+func (u User) CanEdit() bool { return u.Role == RoleAdmin || u.Role == RoleEditor }
 
 // UserCount returns the number of users.
 func (d *DB) UserCount(ctx context.Context) (int, error) {
@@ -408,8 +425,8 @@ func (d *DB) UserCount(ctx context.Context) (int, error) {
 
 // CreateUser adds a user.
 func (d *DB) CreateUser(ctx context.Context, u User) (int64, error) {
-	res, err := d.sql.ExecContext(ctx, `INSERT INTO users(email, pass_hash, totp_secret, created_at, must_change) VALUES(?, ?, ?, ?, ?)`,
-		strings.ToLower(u.Email), u.PassHash, u.TOTPSecret, time.Now().Unix(), u.MustChange)
+	res, err := d.sql.ExecContext(ctx, `INSERT INTO users(email, pass_hash, totp_secret, created_at, must_change, role) VALUES(?, ?, ?, ?, ?, ?)`,
+		strings.ToLower(u.Email), u.PassHash, u.TOTPSecret, time.Now().Unix(), u.MustChange, cmp.Or(u.Role, RoleAdmin))
 	if err != nil {
 		return 0, err
 	}
@@ -429,8 +446,8 @@ func (d *DB) UserByID(ctx context.Context, id int64) (User, error) {
 func (d *DB) userWhere(ctx context.Context, where string, arg any) (User, error) {
 	var u User
 	var created int64
-	err := d.sql.QueryRowContext(ctx, `SELECT id, email, pass_hash, totp_secret, created_at, must_change FROM users WHERE `+where, arg).
-		Scan(&u.ID, &u.Email, &u.PassHash, &u.TOTPSecret, &created, &u.MustChange)
+	err := d.sql.QueryRowContext(ctx, `SELECT id, email, pass_hash, totp_secret, created_at, must_change, role FROM users WHERE `+where, arg).
+		Scan(&u.ID, &u.Email, &u.PassHash, &u.TOTPSecret, &created, &u.MustChange, &u.Role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return u, ErrNotFound
 	}
@@ -463,7 +480,7 @@ func (d *DB) ResetUser(ctx context.Context, name, hash string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }() // no-op after Commit
-	res, err := tx.ExecContext(ctx, `UPDATE users SET pass_hash = ?, totp_secret = '', must_change = 1 WHERE email = ?`, hash, name)
+	res, err := tx.ExecContext(ctx, `UPDATE users SET pass_hash = ?, totp_secret = '', must_change = 1, role = 'admin' WHERE email = ?`, hash, name)
 	if err != nil {
 		return err
 	}

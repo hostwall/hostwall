@@ -1484,3 +1484,8 @@ a.site-num:hover { text-decoration: underline; }
   .attn { grid-template-columns: auto minmax(0, 1fr); }
   .attn > .btn { grid-column: 2; justify-self: start; }
 }
+
+/* Users (Settings → Users) */
+.secret-row { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--r); background: var(--surface-2); }
+.secret-row code { flex: 1; font-size: 1.05em; word-break: break-all; }
+.row-actions { display: flex; gap: var(--s1); justify-content: flex-end; white-space: nowrap; }

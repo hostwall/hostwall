@@ -123,7 +123,10 @@ func New(o Options) *Server {
 	}
 	pub := func(pattern string, h http.HandlerFunc) { s.mux.HandleFunc(pattern, h) }
 	priv := func(pattern string, h func(http.ResponseWriter, *http.Request, storage.User)) {
-		s.mux.HandleFunc(pattern, s.requireUser(h, false))
+		s.mux.HandleFunc(pattern, s.requireUser(roleCheck(pattern, h), false))
+	}
+	admin := func(pattern string, h func(http.ResponseWriter, *http.Request, storage.User)) {
+		s.mux.HandleFunc(pattern, s.requireUser(adminOnly(h), false))
 	}
 
 	pub("GET /healthz", HealthHandler(o.DB, o.Version))
@@ -177,6 +180,11 @@ func New(o Options) *Server {
 	priv("GET /api/settings/error-pages", s.handleErrorPages)
 	priv("PUT /api/settings/error-pages", s.handleErrorPageSave)
 	priv("GET /api/system", s.handleSystem)
+	admin("GET /api/users", s.handleUsers)
+	admin("POST /api/users", s.handleUserCreate)
+	admin("PUT /api/users/{id}", s.handleUserUpdate)
+	admin("POST /api/users/{id}/reset", s.handleUserReset)
+	admin("DELETE /api/users/{id}", s.handleUserDelete)
 	pub("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API endpoint")
 	})

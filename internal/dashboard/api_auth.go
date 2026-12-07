@@ -19,6 +19,7 @@ func userJSON(u storage.User) map[string]any {
 		"username":             u.Email,
 		"totp_enabled":         u.TOTPSecret != "",
 		"must_change_password": u.MustChange,
+		"role":                 u.Role,
 	}
 }
 
