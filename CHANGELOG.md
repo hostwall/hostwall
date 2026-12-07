@@ -4,6 +4,8 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-08
+
 ### Added
 
 - **Brotli compression:** responses are compressed with Brotli when the browser accepts it (every current browser does), and with gzip otherwise. Brotli makes text responses smaller than gzip at a similar CPU cost. Nothing to configure: `compress: true` covers both.
@@ -131,6 +133,7 @@ The first public release.
 - `hostwall backup` and `restore` work when run as root against a data directory owned by the service user.
 - On Windows, path-traversal and command-injection rules missed attacks. Coraza's path normalization turned `/` into `\`; hostwall now uses a portable version.
 
-[Unreleased]: https://github.com/hostwall/hostwall/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/hostwall/hostwall/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/hostwall/hostwall/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/hostwall/hostwall/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/hostwall/hostwall/releases/tag/v1.0.0

@@ -10,7 +10,7 @@ One file to install. Automatic HTTPS. Built-in dashboard. Everything free, with 
 [![CI](https://github.com/hostwall/hostwall/actions/workflows/ci.yml/badge.svg)](https://github.com/hostwall/hostwall/actions/workflows/ci.yml)
 [![Go Report Card](https://goreportcard.com/badge/github.com/hostwall/hostwall)](https://goreportcard.com/report/github.com/hostwall/hostwall)
 [![license](https://img.shields.io/badge/license-open%20source-blue)](./LICENSE)
-[![status](https://img.shields.io/badge/status-v1.0%20stable-green)](./ROADMAP.md)
+[![status](https://img.shields.io/badge/status-v1.1%20stable-green)](./ROADMAP.md)
 [![Discussions](https://img.shields.io/github/discussions/hostwall/hostwall?label=discussions)](https://github.com/hostwall/hostwall/discussions)
 
 [Quick start](#quick-start) · [Docs](#documentation) · [Why HostWall](#why-hostwall) · [Roadmap](./ROADMAP.md) · [Comparison](./docs/comparison.md) · [Contribute](#-get-involved) · [Sponsor](#-sponsors)
