@@ -7,6 +7,7 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 ### Added
 
 - **Alerts:** HostWall sends a message to Slack, Discord, Telegram, ntfy, email (SMTP) or any webhook when a site gets an attack spike, an app address goes down or comes back, a certificate fails or is about to expire, someone signs in to the dashboard, or flood protection starts. The same alert is sent at most once every 30 minutes. Set them up in the `alerts` section of the config file or in the new **Settings → Alerts** tab (admins only), which has a **Send test alert** button.
+- **More DNS providers for wildcard certificates:** besides Cloudflare, `tls.dns` now works with Bunny.net, deSEC, DigitalOcean, DuckDNS, Gandi, GoDaddy, Hetzner, Namecheap, OVH, Porkbun and Amazon Route 53. New settings `api_key` and `api_secret` (or `HOSTWALL_DNS_API_KEY` and `HOSTWALL_DNS_API_SECRET`) hold the key pair some providers use. The binary grows by less than 1 MB.
 
 ## [1.1.0] - 2026-12-08
 

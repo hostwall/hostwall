@@ -86,7 +86,7 @@ Set `tls: "off"` on the site, for example when another proxy or Cloudflare Tunne
 
 ## Wildcard certificates
 
-Automatic wildcard certificates (`*.example.com`) need the DNS challenge, with your DNS provider's API token (Cloudflare for now). See [Wildcard certificates and the DNS challenge](./configuration.md#wildcard-certificates-and-the-dns-challenge). A wildcard certificate you bring yourself works without it.
+Automatic wildcard certificates (`*.example.com`) need the DNS challenge, through your DNS provider's API (Cloudflare, Route 53, DigitalOcean, Hetzner, Porkbun, OVH and others). See [Wildcard certificates and the DNS challenge](./configuration.md#wildcard-certificates-and-the-dns-challenge). A wildcard certificate you bring yourself works without it.
 
 ## When a certificate isn't issued
 

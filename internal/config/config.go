@@ -20,7 +20,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -96,22 +95,87 @@ type TLS struct {
 }
 
 // DNSChallenge is the DNS provider HostWall creates challenge records with.
+// Each secret falls back to an environment variable (HOSTWALL_DNS_API_TOKEN,
+// HOSTWALL_DNS_API_KEY, HOSTWALL_DNS_API_SECRET), to keep it out of the file.
 type DNSChallenge struct {
-	Provider string `yaml:"provider" json:"provider"` // cloudflare
-	// APIToken is the provider's API token; HOSTWALL_DNS_API_TOKEN is used
-	// when it is empty, to keep the token out of the file.
+	Provider string `yaml:"provider" json:"provider"`
 	APIToken string `yaml:"api_token,omitempty" json:"-"`
+	// APIKey and APISecret: Porkbun, GoDaddy and Namecheap keys, OVH
+	// application key and secret, Route 53 access key ID and secret key.
+	APIKey    string `yaml:"api_key,omitempty" json:"-"`
+	APISecret string `yaml:"api_secret,omitempty" json:"-"`
+	// User is the Namecheap account name.
+	User string `yaml:"user,omitempty" json:"user,omitempty"`
+	// ConsumerKey and Endpoint (default ovh-eu) are for OVH.
+	ConsumerKey string `yaml:"consumer_key,omitempty" json:"-"`
+	Endpoint    string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
 }
 
-// DNSProviders are the DNS providers HostWall supports for the DNS challenge.
-var DNSProviders = []string{"cloudflare"}
+// DNSProviders are the DNS providers HostWall supports for the DNS
+// challenge, with the settings each needs.
+var DNSProviders = []string{
+	"cloudflare", "bunny", "desec", "digitalocean", "duckdns", "gandi", "godaddy",
+	"hetzner", "namecheap", "ovh", "porkbun", "route53",
+}
 
 // Token returns the API token, from the file or the environment.
 func (d *DNSChallenge) Token() string {
-	if d.APIToken != "" {
-		return d.APIToken
+	return orEnv(d.APIToken, "HOSTWALL_DNS_API_TOKEN")
+}
+
+// Key returns the API key, from the file or the environment. For Route 53,
+// AWS_ACCESS_KEY_ID works too.
+func (d *DNSChallenge) Key() string {
+	v := orEnv(d.APIKey, "HOSTWALL_DNS_API_KEY")
+	if v == "" && d.Provider == "route53" {
+		v = os.Getenv("AWS_ACCESS_KEY_ID")
 	}
-	return os.Getenv("HOSTWALL_DNS_API_TOKEN")
+	return v
+}
+
+// Secret returns the API secret, from the file or the environment. For
+// Route 53, AWS_SECRET_ACCESS_KEY works too.
+func (d *DNSChallenge) Secret() string {
+	v := orEnv(d.APISecret, "HOSTWALL_DNS_API_SECRET")
+	if v == "" && d.Provider == "route53" {
+		v = os.Getenv("AWS_SECRET_ACCESS_KEY")
+	}
+	return v
+}
+
+func orEnv(v, env string) string {
+	if v != "" {
+		return v
+	}
+	return os.Getenv(env)
+}
+
+// Validate checks that the provider is known and has its credentials.
+func (d *DNSChallenge) Validate() error {
+	need := func(what ...string) error {
+		return fmt.Errorf("tls.dns: %s needs %s (in the file or the HOSTWALL_DNS_* environment variables)", d.Provider, strings.Join(what, " and "))
+	}
+	switch d.Provider {
+	case "cloudflare", "bunny", "desec", "digitalocean", "duckdns", "gandi", "hetzner":
+		if d.Token() == "" {
+			return need("api_token")
+		}
+	case "godaddy", "porkbun", "route53":
+		if d.Key() == "" || d.Secret() == "" {
+			return need("api_key", "api_secret")
+		}
+	case "namecheap":
+		if d.Key() == "" || d.User == "" {
+			return need("api_key", "user")
+		}
+	case "ovh":
+		if d.Key() == "" || d.Secret() == "" || d.ConsumerKey == "" {
+			return need("api_key", "api_secret", "consumer_key")
+		}
+	default:
+		return fmt.Errorf("tls.dns.provider must be one of %s, not %q", strings.Join(DNSProviders, ", "), d.Provider)
+	}
+	return nil
 }
 
 // Challenge providers.
@@ -1017,11 +1081,8 @@ func (c *Config) Validate() error {
 		errs = append(errs, fmt.Errorf("server.body_inspect_limit must be at least 1KB"))
 	}
 	if d := c.TLS.DNS; d != nil {
-		switch {
-		case !slices.Contains(DNSProviders, d.Provider):
-			errs = append(errs, fmt.Errorf("tls.dns.provider must be one of %s, not %q", strings.Join(DNSProviders, ", "), d.Provider))
-		case d.Token() == "":
-			errs = append(errs, errors.New("tls.dns needs api_token, or the HOSTWALL_DNS_API_TOKEN environment variable"))
+		if err := d.Validate(); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if err := c.Challenge.Validate(); err != nil {

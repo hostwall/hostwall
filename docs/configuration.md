@@ -180,8 +180,10 @@ tls:
 | `email` | string | `""` | Your email for the ACME account. Let's Encrypt may use it for important account notices. Optional but recommended. |
 | `staging` | bool | `false` | Use the Let's Encrypt **staging** server. Its certificates aren't trusted by browsers, but its rate limits are much higher. Use it while testing a new setup, then set it back to `false` and restart. |
 | `ca` | URL | `""` | A custom ACME directory URL, for another ACME CA (for example a private [step-ca](https://smallstep.com/docs/step-ca/)). Overrides `staging`. |
-| `dns.provider` | string | none | Use the **DNS challenge** with this DNS provider instead of the HTTP challenge. Supported: `cloudflare`. See [Wildcard certificates](#wildcard-certificates-and-the-dns-challenge). |
-| `dns.api_token` | string | `""` | The provider's API token. Leave it empty to read it from the `HOSTWALL_DNS_API_TOKEN` environment variable instead. |
+| `dns.provider` | string | none | Use the **DNS challenge** with this DNS provider instead of the HTTP challenge: `cloudflare`, `bunny`, `desec`, `digitalocean`, `duckdns`, `gandi`, `godaddy`, `hetzner`, `namecheap`, `ovh`, `porkbun` or `route53`. See [Wildcard certificates](#wildcard-certificates-and-the-dns-challenge). |
+| `dns.api_token` | string | `""` | The provider's API token, for providers that use one. Empty reads `HOSTWALL_DNS_API_TOKEN`. |
+| `dns.api_key`, `dns.api_secret` | string | `""` | The key pair, for providers that use one. Empty reads `HOSTWALL_DNS_API_KEY` and `HOSTWALL_DNS_API_SECRET`. |
+| `dns.user`, `dns.consumer_key`, `dns.endpoint` | string | `""` | Extra settings for Namecheap (`user`) and OVH (`consumer_key`, `endpoint`). |
 
 A site gets a certificate when **all** of these are true:
 
@@ -208,13 +210,29 @@ sites:
     upstream: localhost:3000
 ```
 
-- **Cloudflare:** create an API token under *My Profile → API Tokens* with the **Zone → DNS → Edit** permission for your zone (the *Edit zone DNS* template).
+What each provider needs:
+
+| `provider` | Settings | Where to get them |
+| --- | --- | --- |
+| `cloudflare` | `api_token` | *My Profile → API Tokens*, with the **Zone → DNS → Edit** permission for your zone (the *Edit zone DNS* template). |
+| `bunny` | `api_token` | Your Bunny.net account API key (*Account settings → API*). |
+| `desec` | `api_token` | A token from *Token management* on desec.io. |
+| `digitalocean` | `api_token` | A personal access token with write access (*API → Tokens*). |
+| `duckdns` | `api_token` | The token on your DuckDNS page. |
+| `gandi` | `api_token` | A personal access token with *Manage domain technical configurations*. |
+| `godaddy` | `api_key`, `api_secret` | A production key at developer.godaddy.com. |
+| `hetzner` | `api_token` | An API token from the Hetzner DNS Console. |
+| `namecheap` | `api_key`, `user` | *Profile → Tools → API Access*; add the server's IP address to the allowed list. |
+| `ovh` | `api_key`, `api_secret`, `consumer_key`, optional `endpoint` | An application key, secret and consumer key with access to `/domain/zone/*`. `endpoint` is `ovh-eu` (default), `ovh-ca` or `ovh-us`. |
+| `porkbun` | `api_key`, `api_secret` | *Account → API Access*; also turn on **API Access** for the domain. |
+| `route53` | `api_key`, `api_secret` | An IAM access key ID and secret key allowed `route53:ListHostedZonesByName`, `route53:ListResourceRecordSets` and `route53:ChangeResourceRecordSets`. `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_SESSION_TOKEN` work too. Instance roles and `~/.aws` aren't read. |
+
 - With the DNS challenge set up, **every** automatic certificate uses it, not only wildcards.
 - `*.example.com` covers `shop.example.com` but not `example.com` itself or `a.b.example.com`, so list `example.com` too, as above.
 - Changing `tls.dns` needs a restart; `hostwall reload` doesn't apply it.
-- Keep the token out of the config file if you share or back it up: set `HOSTWALL_DNS_API_TOKEN` in the service's environment instead (for systemd, `sudo systemctl edit hostwall` and add `Environment=HOSTWALL_DNS_API_TOKEN=...`).
+- Keep secrets out of the config file if you share or back it up: set `HOSTWALL_DNS_API_TOKEN` (or `HOSTWALL_DNS_API_KEY` and `HOSTWALL_DNS_API_SECRET`) in the service's environment instead (for systemd, `sudo systemctl edit hostwall` and add `Environment=HOSTWALL_DNS_API_TOKEN=...`).
 
-More DNS providers can be added; ask in [Discussions](https://github.com/hostwall/hostwall/discussions) for yours.
+Need another provider? Ask in [Discussions](https://github.com/hostwall/hostwall/discussions).
 
 ---
 

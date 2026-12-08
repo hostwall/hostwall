@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -20,7 +21,16 @@ import (
 	"time"
 
 	"github.com/caddyserver/certmagic"
+	"github.com/libdns/bunny"
 	"github.com/libdns/cloudflare"
+	"github.com/libdns/desec"
+	"github.com/libdns/duckdns"
+	"github.com/libdns/gandi"
+	"github.com/libdns/godaddy"
+	"github.com/libdns/hetzner"
+	"github.com/libdns/namecheap"
+	"github.com/libdns/ovh"
+	"github.com/libdns/porkbun"
 	"go.uber.org/zap"
 
 	"github.com/hostwall/hostwall/internal/config"
@@ -289,6 +299,32 @@ func dnsProvider(d *config.DNSChallenge) certmagic.DNSProvider {
 	switch d.Provider {
 	case "cloudflare":
 		return &cloudflare.Provider{APIToken: d.Token()}
+	case "bunny":
+		return &bunny.Provider{AccessKey: d.Token()}
+	case "desec":
+		return &desec.Provider{Token: d.Token()}
+	case "digitalocean":
+		return newDigitalOcean(d.Token())
+	case "duckdns":
+		return &duckdns.Provider{APIToken: d.Token()}
+	case "gandi":
+		return &gandi.Provider{BearerToken: d.Token()}
+	case "godaddy":
+		return &godaddy.Provider{APIToken: d.Key() + ":" + d.Secret()}
+	case "hetzner":
+		return &hetzner.Provider{AuthAPIToken: d.Token()}
+	case "namecheap":
+		return &namecheap.Provider{APIKey: d.Key(), User: d.User}
+	case "ovh":
+		endpoint := d.Endpoint
+		if endpoint == "" {
+			endpoint = "ovh-eu"
+		}
+		return &ovh.Provider{Endpoint: endpoint, ApplicationKey: d.Key(), ApplicationSecret: d.Secret(), ConsumerKey: d.ConsumerKey}
+	case "porkbun":
+		return &porkbun.Provider{APIKey: d.Key(), APISecretKey: d.Secret()}
+	case "route53":
+		return newRoute53(d.Key(), d.Secret(), os.Getenv("AWS_SESSION_TOKEN"))
 	}
 	return nil // refused by config validation
 }
