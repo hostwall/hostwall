@@ -4,6 +4,8 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-09
+
 ### Added
 
 - **Alerts:** HostWall sends a message to Slack, Discord, Telegram, ntfy, email (SMTP) or any webhook when a site gets an attack spike, an app address goes down or comes back, a certificate fails or is about to expire, someone signs in to the dashboard, or flood protection starts. The same alert is sent at most once every 30 minutes. Set them up in the `alerts` section of the config file or in the new **Settings → Alerts** tab (admins only), which has a **Send test alert** button.
@@ -138,7 +140,8 @@ The first public release.
 - `hostwall backup` and `restore` work when run as root against a data directory owned by the service user.
 - On Windows, path-traversal and command-injection rules missed attacks. Coraza's path normalization turned `/` into `\`; hostwall now uses a portable version.
 
-[Unreleased]: https://github.com/hostwall/hostwall/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/hostwall/hostwall/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/hostwall/hostwall/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/hostwall/hostwall/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/hostwall/hostwall/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/hostwall/hostwall/releases/tag/v1.0.0
