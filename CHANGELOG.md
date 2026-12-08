@@ -4,6 +4,10 @@ All notable changes to hostwall are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- **Viewers no longer see buttons they can't use.** For accounts with the Viewer role, the dashboard hides the buttons that change things (add site, block, allow, delete, under attack mode and so on), shows settings and site forms read-only, and says **View only** in the top bar. Viewers can now run the DNS and app check on a site.
+
 ## [1.2.0] - 2026-12-09
 
 ### Added

@@ -17,6 +17,7 @@ func TestRoleCheck(t *testing.T) {
 		{"GET /api/sites", storage.RoleViewer, http.StatusNoContent},
 		{"POST /api/sites", storage.RoleViewer, http.StatusForbidden},
 		{"DELETE /api/access/{id}", storage.RoleViewer, http.StatusForbidden},
+		{"POST /api/sites/check", storage.RoleViewer, http.StatusNoContent},
 		{"POST /api/account/password", storage.RoleViewer, http.StatusNoContent},
 		{"POST /api/sites", storage.RoleEditor, http.StatusNoContent},
 		{"PUT /api/settings/bans", storage.RoleAdmin, http.StatusNoContent},

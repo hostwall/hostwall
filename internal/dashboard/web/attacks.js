@@ -1,7 +1,7 @@
 // Attacks: filterable event table and the event detail page with "Allow this".
 import {
   h, clear, api, qs, num, stamp, ago, relTime, fullDate, actionBadge, skeleton, empty, errorBox, toast,
-  busy, siteNames, copyButton, plural, formError, showFormError, reducedMotion, confirmDialog, reportError,
+  busy, siteNames, copyButton, plural, formError, showFormError, reducedMotion, confirmDialog, reportError, editOnly,
 } from './lib.js';
 import { icon, categoryIcon } from './icons.js';
 import { ruleDialog, ruleLabel, ruleTarget } from './access.js';
@@ -231,7 +231,7 @@ export async function renderAttack(main, ctx, id) {
       h('div', { class: 'detail-actions' },
         copyButton(d.curl || '', 'Copy as cURL', { withText: true, cls: 'btn' }),
         h('a', { class: 'btn', href: `#/attacks${qs({ ip: e.client_ip })}` }, icon('filter', { size: 14 }), 'Same IP'),
-        ipBlock ? null : h('button', { class: 'btn', type: 'button', onClick: blockIP }, icon('ban', { size: 14 }), 'Block IP'))),
+        ipBlock ? null : h('button', { class: 'btn edit-only', type: 'button', onClick: blockIP }, icon('ban', { size: 14 }), 'Block IP'))),
     h('div', { class: 'detail-grid' },
       h('div', { class: 'stack' },
         h('section', { class: `card why why-${e.action}` },
@@ -250,14 +250,14 @@ export async function renderAttack(main, ctx, id) {
             scoreGauge(e.score)),
           matchesTable(matches))),
       h('div', { class: 'stack' },
-        ipBlock ? unblockPanel(e, det, ctx) : allowPanel(d, e, ctx),
+        ipBlock ? unblockPanel(e, det, ctx) : editOnly(allowPanel(d, e, ctx)),
         h('section', { class: 'card card-pad' },
           h('h2', { class: 'h-sm' }, 'Visitor'),
           h('dl', { class: 'props' },
             prop('IP address', h('span', { class: 'prop-ip' }, h('span', { class: 'mono' }, e.client_ip), copyButton(e.client_ip, 'Copy IP', { cls: 'icon-btn icon-btn-sm' }))),
             e.country ? prop('Country', h('a', { class: 'link', href: `#/attacks${qs({ country: e.country })}`, title: 'All attacks from this country' }, countryChip(e.country, { withName: true }))) : null,
             prop('User agent', h('span', { class: 'mono wrap small' }, e.user_agent || '(none)'))),
-          ipBlock ? null : h('button', { class: 'btn btn-sm btn-block btn-danger-soft', type: 'button', onClick: blockIP }, icon('ban', { size: 14 }), 'Block this IP'),
+          ipBlock ? null : h('button', { class: 'btn btn-sm btn-block btn-danger-soft edit-only', type: 'button', onClick: blockIP }, icon('ban', { size: 14 }), 'Block this IP'),
           h('a', { class: 'btn btn-sm btn-block', href: `#/attacks${qs({ ip: e.client_ip })}` }, 'All attacks from this IP', icon('arrowRight', { size: 14 })),
           h('a', { class: 'btn btn-sm btn-block btn-ghost', href: `#/requests${qs({ ip: e.client_ip })}` }, 'All requests from this IP', icon('arrowRight', { size: 14 }))),
         h('section', { class: 'card card-pad' },
@@ -444,7 +444,7 @@ function unblockPanel(e, det, ctx) {
         h('span', { class: 'small' }, kind === 'path' || kind === 'ua' ? 'Matching requests are inspected as usual.' : `New requests from ${e.client_ip} are inspected as usual.`))), manage);
       return;
     }
-    const btn = h('button', { class: 'btn btn-primary btn-block', type: 'button' }, icon('check', { size: 16 }), 'Unblock');
+    const btn = h('button', { class: 'btn btn-primary btn-block edit-only', type: 'button' }, icon('check', { size: 16 }), 'Unblock');
     btn.addEventListener('click', async () => {
       const ok = await confirmDialog({
         title: `Unblock ${label}?`,

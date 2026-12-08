@@ -18,7 +18,8 @@ type userHandler = func(http.ResponseWriter, *http.Request, storage.User)
 // anything; anyone may change their own password and 2FA.
 func roleCheck(pattern string, h userHandler) userHandler {
 	method, path, _ := strings.Cut(pattern, " ")
-	if method == http.MethodGet || strings.HasPrefix(path, "/api/account/") {
+	// The site check only reads: it looks up DNS and asks the app for a page.
+	if method == http.MethodGet || strings.HasPrefix(path, "/api/account/") || path == "/api/sites/check" {
 		return h
 	}
 	return func(w http.ResponseWriter, r *http.Request, u storage.User) {

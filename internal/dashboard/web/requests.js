@@ -270,7 +270,7 @@ function detail(d, close) {
       h('div', { class: 'card-title-row' }, h('h3', { class: 'eyebrow' }, 'Replay with cURL'), copyButton(d.curl, 'Copy', { withText: true })),
       h('pre', { class: 'code-block mono small wrap' }, d.curl)) : null,
     h('div', { class: 'form-actions' },
-      h('button', { class: 'btn btn-danger-soft', type: 'button', onClick: () => { close(); ruleDialog({ ip: r.client_ip, site: r.site }); } }, icon('ban', { size: 14 }), 'Block this IP'),
+      h('button', { class: 'btn btn-danger-soft edit-only', type: 'button', onClick: () => { close(); ruleDialog({ ip: r.client_ip, site: r.site }); } }, icon('ban', { size: 14 }), 'Block this IP'),
       h('button', { class: 'btn', type: 'button', onClick: go(`#/requests?ip=${encodeURIComponent(r.client_ip)}`) }, icon('filter', { size: 14 }), 'Requests from this IP'),
       d.event_id ? h('button', { class: 'btn btn-primary', type: 'button', onClick: go(`#/attacks/${Number(d.event_id)}`) }, icon('shield', { size: 14 }), 'View attack details') : null),
   ];

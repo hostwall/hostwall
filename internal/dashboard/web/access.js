@@ -3,7 +3,7 @@
 // dialog used from attacks and requests.
 import {
   h, clear, api, qs, fullDate, relTime, toDate, skeleton, empty, errorBox, toast, reportError, field, busy, formError,
-  showFormError, confirmDialog, openDialog, segmented, siteNames, badge, copyButton,
+  showFormError, confirmDialog, openDialog, segmented, siteNames, badge, copyButton, canEdit,
 } from './lib.js';
 import { icon } from './icons.js';
 import { loadGeo, countryName, countryChip, countryCodes, geoState } from './geo.js';
@@ -74,7 +74,7 @@ export function ruleTarget(r, { copy = false } = {}) {
 export async function renderAccess(main, ctx, params) {
   let filter = FILTERS.some(([v]) => v === params.get('action')) ? params.get('action') : '';
   const body = h('div', { class: 'stack' }, skeleton('table', 5));
-  const addBtn = h('button', { class: 'btn btn-primary', type: 'button', onClick: () => ruleDialog({ onDone: load }) },
+  const addBtn = h('button', { class: 'btn btn-primary edit-only', type: 'button', onClick: () => ruleDialog({ onDone: load }) },
     icon('plus', { size: 16 }), 'Add rule');
   clear(main,
     h('div', { class: 'page-head' },
@@ -112,7 +112,7 @@ export async function renderAccess(main, ctx, params) {
           h('tbody', null, shown.length ? shown.map(row) : h('tr', null, h('td', { colspan: '7', class: 'muted center' }, 'No rules of this kind.')))))
         : empty({ icon: 'ban', title: 'No rules of your own yet' },
           'Block an address, a country or a network that keeps attacking you, check visitors on a path bots hammer, or always allow your office or monitoring service. You can also block an IP straight from an attack or a request.',
-          h('button', { class: 'btn btn-primary', type: 'button', onClick: () => ruleDialog({ onDone: load }) }, icon('plus', { size: 16 }), 'Add rule'),
+          h('button', { class: 'btn btn-primary edit-only', type: 'button', onClick: () => ruleDialog({ onDone: load }) }, icon('plus', { size: 16 }), 'Add rule'),
           h('a', { class: 'btn', href: '#/attacks' }, 'Go to Attacks', icon('arrowRight', { size: 14 }))));
     body.replaceChildren(...[
       asnWaiting ? h('div', { class: 'banner banner-info' }, icon('info', { size: 18 }), h('div', { class: 'banner-body' },
@@ -146,10 +146,10 @@ export async function renderAccess(main, ctx, params) {
     const noun = { ua: 'user agents', path: 'paths', asn: 'networks', feed: 'lists', dnsbl: 'lists' }[p.kind] || 'items';
     const unavailable = Boolean(p.unavailable) && !p.on;
     const sw = h('input', {
-      type: 'checkbox', class: 'switch', role: 'switch', checked: p.on, disabled: unavailable, 'data-preset': p.id,
+      type: 'checkbox', class: 'switch', role: 'switch', checked: p.on, disabled: unavailable || !canEdit(), 'data-preset': p.id,
       'aria-label': p.name, title: unavailable ? `Not available: ${p.unavailable}` : p.on ? 'On: click to turn off' : 'Off: click to turn on',
     });
-    const scope = h('select', { class: 'select select-sm', 'aria-label': `${p.name} applies to`, disabled: unavailable },
+    const scope = h('select', { class: 'select select-sm', 'aria-label': `${p.name} applies to`, disabled: unavailable || !canEdit() },
       h('option', { value: '' }, 'All sites'),
       names.map((n) => h('option', { value: n, selected: p.state?.site === n }, n)));
     sw.addEventListener('change', () => savePreset(p, sw.checked, scope.value));
@@ -204,7 +204,7 @@ export async function renderAccess(main, ctx, params) {
         r.created_by ? h('div', { class: 'muted' }, r.created_by) : null),
       h('td', { class: 'right nowrap' },
         requests ? h('a', { class: 'icon-btn icon-btn-sm', href: `#/requests${qs(requests)}`, title: k === 'country' ? 'Requests from this country' : 'Requests from this address', 'aria-label': `Requests from ${ruleLabel(r)}` }, icon('activity', { size: 14 })) : null,
-        h('button', { class: 'icon-btn icon-btn-sm danger', type: 'button', title: 'Delete', 'aria-label': `Delete rule for ${ruleLabel(r)}`, onClick: () => remove(r) }, icon('trash', { size: 14 }))));
+        h('button', { class: 'icon-btn icon-btn-sm danger edit-only', type: 'button', title: 'Delete', 'aria-label': `Delete rule for ${ruleLabel(r)}`, onClick: () => remove(r) }, icon('trash', { size: 14 }))));
   }
 
   async function remove(r) {

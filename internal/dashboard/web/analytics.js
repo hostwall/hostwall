@@ -134,8 +134,8 @@ export function insightsCard(list, reload, { compact = false } = {}) {
   const act = (a) => {
     if (!a) return null;
     if (a.href) return h('a', { class: 'btn btn-sm', href: a.href }, a.label, icon('arrowRight', { size: 13 }));
-    if (a.kind === 'block_ip') return h('button', { class: 'btn btn-sm btn-danger-soft', type: 'button', onClick: () => ruleDialog({ ip: a.ip, site: a.site, onDone: reload }) }, icon('ban', { size: 13 }), a.label);
-    if (a.kind === 'block_country') return h('button', { class: 'btn btn-sm btn-danger-soft', type: 'button', onClick: () => ruleDialog({ country: a.country, site: a.site, onDone: reload }) }, icon('ban', { size: 13 }), a.label);
+    if (a.kind === 'block_ip') return h('button', { class: 'btn btn-sm btn-danger-soft edit-only', type: 'button', onClick: () => ruleDialog({ ip: a.ip, site: a.site, onDone: reload }) }, icon('ban', { size: 13 }), a.label);
+    if (a.kind === 'block_country') return h('button', { class: 'btn btn-sm btn-danger-soft edit-only', type: 'button', onClick: () => ruleDialog({ country: a.country, site: a.site, onDone: reload }) }, icon('ban', { size: 13 }), a.label);
     return null;
   };
   return h('section', { class: `card insights${compact ? ' insights-compact' : ''}`, 'aria-labelledby': 'insights-title' },

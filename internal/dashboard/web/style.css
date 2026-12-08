@@ -1489,3 +1489,7 @@ a.site-num:hover { text-decoration: underline; }
 .secret-row { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--r); background: var(--surface-2); }
 .secret-row code { flex: 1; font-size: 1.05em; word-break: break-all; }
 .row-actions { display: flex; gap: var(--s1); justify-content: flex-end; white-space: nowrap; }
+
+/* View-only accounts don't see controls that change things. */
+.read-only .edit-only { display: none !important; }
+.view-only-pill { font-size: var(--t-xs); padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); white-space: nowrap; }

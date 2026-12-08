@@ -1,7 +1,7 @@
 // hostwall dashboard: entry point, router, app shell, setup and sign-in.
 import {
   h, clear, api, setUnauthorizedHandler, toast, reportError, field, busy, formError, showFormError, copyButton,
-  openDialog, siteNames, cachedSites, kbd, trapFocus, otpBoxes, setForbiddenHandler, passwordInputs,
+  openDialog, siteNames, cachedSites, kbd, trapFocus, otpBoxes, setForbiddenHandler, passwordInputs, setReadOnly, editOnly, viewOnlyNote,
 } from './lib.js';
 import { icon, logoMark } from './icons.js';
 import { renderOverview } from './overview.js';
@@ -186,6 +186,7 @@ function closeDrawer() {
 
 function showApp() {
   state.screen = 'app';
+  setReadOnly(state.user?.role === 'viewer');
   if (current) current.dispose();
   const collapsed = document.documentElement.getAttribute('data-sidebar') === 'collapsed';
   const sidebar = h('aside', { class: 'sidebar', 'aria-label': 'Sidebar', onKeyDown: (e) => { if (document.body.classList.contains('drawer-open')) { trapFocus(sidebar, e); if (e.key === 'Escape') closeDrawer(); } } },
@@ -212,6 +213,7 @@ function showApp() {
     h('a', { class: 'topbar-brand', href: '#/overview', 'aria-label': 'HostWall overview' }, brand()),
     pill,
     h('div', { class: 'topbar-spacer' }),
+    state.user?.role === 'viewer' ? h('span', { class: 'view-only-pill', title: 'Your account can look but not change anything. An admin can make you an editor.' }, 'View only') : null,
     attackButton(),
     h('button', { class: 'icon-btn kbd-btn', type: 'button', 'aria-label': 'Keyboard shortcuts', title: 'Keyboard shortcuts (?)', onClick: showShortcuts }, icon('keyboard', { size: 18 })),
     themeSwitch(),
@@ -410,7 +412,7 @@ function attackDialog() {
     const floods = st.floods.length ? h('div', { class: 'attack-floods' },
       h('div', { class: 'label' }, 'Sites checking every visitor because of a flood'),
       st.floods.map((f) => {
-        const stop = h('button', { class: 'btn btn-sm', type: 'button' }, 'Stop checking');
+        const stop = h('button', { class: 'btn btn-sm edit-only', type: 'button' }, 'Stop checking');
         stop.addEventListener('click', () => busy(stop, async () => {
           try {
             await api(`/api/floods/${encodeURIComponent(f.site)}`, { method: 'DELETE' });
@@ -422,7 +424,7 @@ function attackDialog() {
       }),
       h('p', { class: 'muted small' }, 'Flood protection ends by itself 10 minutes after the flood stops. Stop it early if the traffic is real.')) : null;
     if (st.on) {
-      const off = h('button', { class: 'btn btn-primary', type: 'button' }, 'Turn off');
+      const off = h('button', { class: 'btn btn-primary edit-only', type: 'button' }, 'Turn off');
       off.addEventListener('click', () => busy(off, async () => {
         try {
           await api('/api/under-attack', { method: 'DELETE' });
@@ -432,11 +434,11 @@ function attackDialog() {
       return [
         h('p', { class: 'muted' }, 'Every new visitor of every site gets a short browser check before they reach it. Visitors who already passed aren\u2019t affected. Scripts and API clients can\u2019t pass, except on paths to skip and from always-allowed addresses.'),
         h('p', null, st.forever ? 'It stays on until you turn it off.' : `It turns off by itself in ${minutesLeft(st.until)}.`),
-        floods, err,
+        floods, viewOnlyNote(), err,
         h('div', { class: 'form-actions' }, h('button', { class: 'btn', type: 'button', onClick: close }, 'Keep it on'), off)];
     }
     const dur = h('select', { class: 'select' }, ATTACK_FOR.map(([v, label]) => h('option', { value: String(v) }, label)));
-    const on = h('button', { class: 'btn btn-danger', type: 'button' }, icon('shield', { size: 16 }), 'Turn on');
+    const on = h('button', { class: 'btn btn-danger edit-only', type: 'button' }, icon('shield', { size: 16 }), 'Turn on');
     on.addEventListener('click', () => busy(on, async () => {
       try {
         await api('/api/under-attack', { method: 'PUT', body: { minutes: Number(dur.value) } });
@@ -450,7 +452,8 @@ function attackDialog() {
         h('li', null, 'Visitors who already passed a check aren\u2019t asked again.'),
         h('li', null, 'API clients, apps and search engines can\u2019t pass. Paths to skip and always-allowed addresses are never checked.'),
         h('li', null, 'Change the kind of check under ', h('a', { class: 'link', href: '#/settings?tab=security', onClick: close }, 'Settings'), '.')),
-      field('Turn it off after', dur),
+      editOnly(field('Turn it off after', dur)),
+      viewOnlyNote(),
       err,
       h('div', { class: 'form-actions' }, h('button', { class: 'btn', type: 'button', onClick: close }, 'Cancel'), on)];
   }, { iconName: 'shield', description: st.on || st.floods.length ? '' : 'Check every visitor before they reach your sites.' });

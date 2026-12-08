@@ -1,7 +1,7 @@
 // Exceptions and Settings pages.
 import {
   h, clear, api, num, num1, bytes, duration, fullDate, relTime, toDate, skeleton, empty, errorBox, toast, reportError,
-  field, busy, formError, showFormError, confirmDialog, copyButton, openDialog, otpBoxes, passwordInputs, siteNames, badge,
+  field, busy, formError, showFormError, confirmDialog, copyButton, openDialog, otpBoxes, passwordInputs, siteNames, badge, lockForm,
 } from './lib.js';
 import { icon } from './icons.js';
 import { certLine } from './sites.js';
@@ -50,7 +50,7 @@ export async function renderExceptions(main, ctx) {
                 x.created_by ? h('div', { class: 'muted' }, x.created_by) : null,
                 x.event_id ? h('a', { class: 'link', href: `#/attacks/${Number(x.event_id)}` }, 'Source event') : null),
               h('td', { class: 'right' },
-                h('button', { class: 'icon-btn icon-btn-sm danger', type: 'button', 'aria-label': `Delete exception for rule ${x.rule_id}`, title: 'Delete', onClick: () => remove(x) }, icon('trash', { size: 14 })))))))))));
+                h('button', { class: 'icon-btn icon-btn-sm danger edit-only', type: 'button', 'aria-label': `Delete exception for rule ${x.rule_id}`, title: 'Delete', onClick: () => remove(x) }, icon('trash', { size: 14 })))))))))));
     } catch (err) {
       if (ctx.alive) body.replaceChildren(errorBox(err, load));
     }
@@ -259,6 +259,7 @@ function requestLogCard(ctx) {
       field('Keep requests for', days, `Older entries are deleted. At most ${num(st.max_rows)} requests are kept.`),
       h('p', { class: 'muted small' }, st.source === 'dashboard' ? 'Set here; this overrides the config file.' : 'From the config file (request_log, request_log_days).'),
       h('div', { class: 'form-actions' }, reset, save));
+    lockForm(card);
   };
   async function load() {
     try {
@@ -341,6 +342,7 @@ function challengeCard(ctx) {
       field('Visitors who pass are trusted for', validFor),
       h('p', { class: 'muted small' }, st.source === 'dashboard' ? 'Set here; this overrides the config file.' : 'From the config file (challenge).'),
       h('div', { class: 'form-actions' }, reset, save));
+    lockForm(card);
   };
   async function load() {
     try {
@@ -407,6 +409,7 @@ function bansCard(ctx) {
         field('Ban for', duration)),
       h('p', { class: 'muted small' }, st.source === 'dashboard' ? 'Set here; this overrides the config file.' : 'From the config file (bans).'),
       h('div', { class: 'form-actions' }, reset, save));
+    lockForm(card);
   };
   async function load() {
     try {
@@ -526,6 +529,7 @@ function blockPageCard(ctx) {
                 h('p', null, 'If you need help, give the site owner this reference: ', h('code', null, 'a1b2c3d4e5f6')),
                 h('footer', null, 'Protected by HostWall')))))));
     fill();
+    lockForm(card);
   };
   async function load() {
     try {
@@ -640,6 +644,7 @@ function errorPagesCard(ctx) {
           h('div', { class: 'eyebrow bp-label' }, 'Preview'),
           h('div', { class: 'bp-preview' }, h('div', { class: 'bp-bar' }, h('i'), h('i'), h('i'), barHost), frame))));
     fill();
+    lockForm(card);
   };
   async function load() {
     try {

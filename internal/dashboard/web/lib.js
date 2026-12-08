@@ -533,3 +533,42 @@ export function passwordInputs() {
     },
   };
 }
+
+// ---------- view-only accounts ----------
+
+let readOnly = false;
+
+/** setReadOnly marks the page for a viewer: controls with class edit-only are hidden. */
+export function setReadOnly(on) {
+  readOnly = on;
+  document.body.classList.toggle('read-only', on);
+}
+
+/** canEdit reports whether the signed-in account may change things. */
+export const canEdit = () => !readOnly;
+
+/**
+ * lockForm shows a settings form as view-only for viewers: its fields are
+ * disabled and its Save and Reset buttons hidden. Returns the element.
+ */
+export function lockForm(el) {
+  if (!readOnly) return el;
+  el.querySelectorAll('input, select, textarea, button').forEach((c) => {
+    if (c.closest('[data-view]') || c.getAttribute('role') === 'tab') return;
+    if (c.tagName === 'BUTTON' && !c.closest('.form-actions')) c.classList.add('edit-only');
+    else c.disabled = true;
+  });
+  el.querySelectorAll('.form-actions').forEach((a) => a.classList.add('edit-only'));
+  return el;
+}
+
+/** editOnly hides an element from viewers. Returns the element. */
+export function editOnly(el) {
+  el?.classList.add('edit-only');
+  return el;
+}
+
+/** viewOnlyNote tells a viewer why a dialog has no buttons; null for editors. */
+export function viewOnlyNote() {
+  return readOnly ? h('p', { class: 'muted small' }, 'Your account can only view. Ask an admin to make you an editor to change this.') : null;
+}

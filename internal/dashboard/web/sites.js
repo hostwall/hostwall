@@ -2,7 +2,7 @@
 // and the DNS/app reachability check (also used by the setup wizard).
 import {
   h, clear, api, num, dateOnly, badge, skeleton, empty, errorBox, toast, reportError, field, busy,
-  formError, showFormError, confirmDialog, invalidateSites,
+  formError, showFormError, confirmDialog, invalidateSites, canEdit, lockForm, editOnly,
 } from './lib.js';
 import { icon } from './icons.js';
 import { sparkline } from './charts.js';
@@ -14,7 +14,7 @@ export async function renderSites(main, ctx, params) {
   clear(main,
     h('div', { class: 'page-head' },
       h('div', null, h('h1', null, 'Sites'), sub),
-      h('a', { class: 'btn btn-primary', href: '#/sites/new' }, icon('plus', { size: 16 }), 'Add site')),
+      h('a', { class: 'btn btn-primary edit-only', href: '#/sites/new' }, icon('plus', { size: 16 }), 'Add site')),
     body);
 
   let filter = ['all', 'blocking', 'monitoring', 'off', 'problems'].includes(params.get('show')) ? params.get('show') : 'all';
@@ -67,7 +67,7 @@ export async function renderSites(main, ctx, params) {
       if (!sites.length) {
         body.replaceChildren(h('div', { class: 'card' }, empty({ icon: 'globe', title: 'No sites yet' },
           'Add the domain of a website and the address of the app behind it. HostWall starts inspecting its traffic right away.',
-          h('a', { class: 'btn btn-primary', href: '#/sites/new' }, icon('plus', { size: 16 }), 'Add your first site'))));
+          editOnly(h('a', { class: 'btn btn-primary', href: '#/sites/new' }, icon('plus', { size: 16 }), 'Add your first site')))));
         return;
       }
       const blocking = sites.filter((x) => x.mode === 'block').length;
@@ -120,7 +120,7 @@ function attentionBox(sites, reload) {
 }
 
 function modeButton(st, mode, label, reload) {
-  const btn = h('button', { class: 'btn btn-sm btn-primary', type: 'button' }, label);
+  const btn = h('button', { class: 'btn btn-sm btn-primary edit-only', type: 'button' }, label);
   btn.addEventListener('click', () => busy(btn, async () => {
     try {
       await api(`/api/sites/${encodeURIComponent(st.domain)}`, { method: 'PUT', body: siteBody(st, { mode }) });
@@ -190,7 +190,7 @@ function siteRow(st, configPath, reload) {
         sparkline(series, { tone: tone === 'warn' ? 'amber' : 'accent', label: `Requests per hour over the last 24 hours for ${st.domain}` }))),
     h('div', { class: 'site-cell-mode' }, modeCtl),
     h('div', { class: 'site-cell-actions' },
-      changed ? h('button', { class: 'icon-btn icon-btn-sm', type: 'button', 'aria-label': `Reset ${st.domain} to the config file`, title: 'Reset to the config file', onClick: () => resetSite(st, configPath, reload) }, icon('refresh', { size: 14 })) : null,
+      changed ? h('button', { class: 'icon-btn icon-btn-sm edit-only', type: 'button', 'aria-label': `Reset ${st.domain} to the config file`, title: 'Reset to the config file', onClick: () => resetSite(st, configPath, reload) }, icon('refresh', { size: 14 })) : null,
       st.configurable ? h('a', { class: 'icon-btn icon-btn-sm', href, 'aria-label': `Settings for ${st.domain}`, title: 'Settings' }, icon('chevronRight', { size: 16 })) : null));
   // The whole row opens the site, except its links and buttons.
   row.addEventListener('click', (e) => {
@@ -220,7 +220,7 @@ function modeSwitch(st, reload) {
   const done = { off: `Inspection is off for ${st.domain}`, monitor: `${st.domain} now logs attacks without blocking`, block: `${st.domain} now blocks attacks` };
   const group = h('div', { class: `seg seg-sm mode-seg mode-${st.mode}`, role: 'radiogroup', 'aria-label': `Protection mode for ${st.domain}` });
   const btns = opts.map(([v, label, ic]) => h('button', {
-    type: 'button', class: `seg-btn seg-${v}`, role: 'radio', 'aria-checked': String(st.mode === v),
+    type: 'button', class: `seg-btn seg-${v}`, role: 'radio', 'aria-checked': String(st.mode === v), disabled: !canEdit() && st.mode !== v,
     title: titles[v],
     onClick: async (e) => {
       if (st.mode === v) return;
@@ -623,6 +623,11 @@ export async function renderSiteEditor(main, ctx, arg, params) {
       `${st.domain} is defined in `, h('span', { class: 'mono' }, configPath), ' and can only be changed there.'))));
     return;
   }
+  if (adding && !canEdit()) {
+    clear(main, crumbs('Add a site'), h('div', { class: 'card card-pad' }, h('div', { class: 'locked-note' }, icon('lock', { size: 16 }),
+      h('span', null, 'Your account can only view. Ask an admin to make you an editor to add sites.'))));
+    return;
+  }
   document.title = `${adding ? 'Add a site' : st.domain} · HostWall`;
 
   const editing = !!st;
@@ -923,7 +928,7 @@ export async function renderSiteEditor(main, ctx, arg, params) {
 
   const aside = [h('section', { class: 'card card-pad' }, check.el)];
   if (editing && st.flood_until) {
-    const stop = h('button', { class: 'btn btn-sm', type: 'button' }, 'Stop checking');
+    const stop = h('button', { class: 'btn btn-sm edit-only', type: 'button' }, 'Stop checking');
     stop.addEventListener('click', () => busy(stop, async () => {
       try {
         await api(`/api/floods/${encodeURIComponent(st.domain)}`, { method: 'DELETE' });
@@ -951,7 +956,7 @@ export async function renderSiteEditor(main, ctx, arg, params) {
         h('a', { class: 'link small', href: `#/requests?site=${encodeURIComponent(st.domain)}` }, 'Requests'),
         h('a', { class: 'link small', href: `#/analytics?site=${encodeURIComponent(st.domain)}` }, 'Analytics'))));
     if (st.editable) {
-      aside.push(h('section', { class: 'card card-pad danger-zone' },
+      aside.push(h('section', { class: 'card card-pad danger-zone edit-only' },
         h('h2', null, 'Delete site'),
         h('p', { class: 'muted small' }, 'HostWall stops serving this site immediately. Its attack history is kept.'),
         h('button', { class: 'btn btn-sm btn-danger-soft', type: 'button', onClick: () => removeSite(st, async () => { dirty = false; location.hash = '#/sites'; }) },
@@ -973,7 +978,7 @@ export async function renderSiteEditor(main, ctx, arg, params) {
         h('h1', null, adding ? 'Add a site' : st.domain),
         h('p', { class: 'page-sub' }, adding ? 'Put HostWall in front of a website. It takes about a minute: everything else has safe defaults you can change later.' : 'Where visitors go, where your app runs, and how it is protected.'))),
     tabbar,
-    h('div', { class: 'site-editor' }, form, h('aside', { class: 'site-editor-aside' }, ...aside)));
+    h('div', { class: 'site-editor' }, lockForm(form), h('aside', { class: 'site-editor-aside' }, ...aside)));
   tabbed(editing);
   syncProxy();
   if (adding) setTimeout(() => domain.focus(), 50);

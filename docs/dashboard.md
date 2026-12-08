@@ -224,7 +224,7 @@ Everyone who signs in to the dashboard has their own account and one of three ro
 |---|---|
 | **Admin** | Everything, including adding, changing and removing users |
 | **Editor** | Change sites, access rules, exceptions and settings, and use Under attack mode; not manage users |
-| **Viewer** | See every page; change only their own password and two-factor sign-in |
+| **Viewer** | See every page; change only their own password and two-factor sign-in. Buttons that change things are hidden, settings are shown read-only, and the top bar says **View only** |
 
 - **Add a user:** enter a user name (such as `alex` or an email address) and a role. HostWall shows a first password once; give it to the person, who must choose their own at the first sign-in.
 - **Role:** change it in the list. There is always at least one admin: the last one can't be changed or removed.
