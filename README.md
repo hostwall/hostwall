@@ -104,8 +104,8 @@ The full docs are at **[www.hostwall.io/docs](https://www.hostwall.io/docs/)**. 
 | Phase | Version | Focus |
 | ----- | ------- | ----- |
 | **1. Foundation + MVP** | v1.0 ✅ | Proxy, automatic HTTPS, OWASP CRS, monitor mode, dashboard, install script |
-| **2. Protection** | v1.0 ✅, rest in v1.1 | Bots, rate limits, flood protection, access control, load balancing, users |
-| **3. Intelligence** | v1.2 | Semantic engine, public benchmark, CVE patches, SSO, alerts |
+| **2. Protection** | v1.0 – v1.2 ✅ | Bots, rate limits, flood protection, access control, load balancing, users, alerts |
+| **3. Intelligence** | v1.3 | Semantic engine, public benchmark, CVE patches, SSO, weekly report |
 | **4. Scale** | v2.0 | Clustering, Kubernetes, plugins, security audit |
 
 Details in [ROADMAP.md](./ROADMAP.md).

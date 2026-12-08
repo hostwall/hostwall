@@ -11,7 +11,7 @@ hostwall is built in **4 phases** over about 12 months. Each phase ends with a r
  All the time: detection research · docs · community · sponsors and grants
 ```
 
-> **Status (2026-12-06):** v1.0.0 is the first stable release. It ships Phase 1 and most of Phase 2. From here, the rest of Phase 2 becomes **v1.1**, Phase 3 becomes **v1.2** and Phase 4 becomes **v2.0**.
+> **Status (2026-12-09):** v1.2.0 is the latest release. v1.0 shipped Phase 1 and most of Phase 2; v1.1 and v1.2 finished Phase 2 and added alerts from Phase 3. Phase 3 becomes **v1.3** and Phase 4 becomes **v2.0**.
 
 The full feature list, with competitor comparison, is in [docs/features.md](./docs/features.md). The launch plan is in [docs/launch-plan.md](./docs/launch-plan.md).
 
@@ -100,7 +100,7 @@ The full feature list, with competitor comparison, is in [docs/features.md](./do
 - [ ] **Open benchmark:** public attack and clean-traffic sets, scripts anyone can rerun, results for hostwall, SafeLine, BunkerWeb and ModSecurity
 - [ ] CVE virtual patches as an open, regularly updated rule feed
 - [ ] False-positive workflow: suggestions from monitor mode, one-click exceptions, exception review
-- [ ] Alerts: Slack, Discord, Telegram, email, webhook; weekly email report
+- [ ] Alerts: Slack, Discord, Telegram, email, webhook; weekly email report *Alerts (plus ntfy) ship in v1.2; the weekly report is still to come.*
 - [ ] SSO (OpenID Connect: Google, GitHub, any provider) in front of sites and for the dashboard
 - [ ] Mutual TLS (client certificates)
 - [ ] Caching
