@@ -73,7 +73,16 @@ homebrew_casks:
     homepage: https://www.hostwall.io
     description: Open-source self-hosted web application firewall
     license: Apache-2.0
-    skip_upload: true
+    # Published once the HOSTWALL_TAP_TOKEN secret exists (see packaging/README.md).
+    skip_upload: '{{ if index .Env "HOSTWALL_TAP_TOKEN" }}false{{ else }}true{{ end }}'
+    # The binary isn't notarized by Apple; clear the quarantine flag so
+    # macOS runs it.
+    hooks:
+      post:
+        install: |
+          if system_command("/usr/bin/xattr", args: ["-h"]).exit_status == 0
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/hostwall"]
+          end
     repository:
       owner: hostwall
       name: homebrew-tap
@@ -85,7 +94,8 @@ scoops:
     homepage: https://www.hostwall.io
     description: Open-source self-hosted web application firewall
     license: Apache-2.0
-    skip_upload: true
+    # Published once the HOSTWALL_TAP_TOKEN secret exists (see packaging/README.md).
+    skip_upload: '{{ if index .Env "HOSTWALL_TAP_TOKEN" }}false{{ else }}true{{ end }}'
     repository:
       owner: hostwall
       name: scoop-bucket
@@ -100,7 +110,8 @@ winget:
     license: Apache-2.0
     homepage: https://www.hostwall.io
     ids: [default]
-    skip_upload: true
+    # Published once the HOSTWALL_TAP_TOKEN secret exists (see packaging/README.md).
+    skip_upload: '{{ if index .Env "HOSTWALL_TAP_TOKEN" }}false{{ else }}true{{ end }}'
     repository:
       owner: hostwall
       name: winget-pkgs
